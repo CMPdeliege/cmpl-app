@@ -275,10 +275,10 @@ const FLOWS={
   {id:"equipe",kind:"choice",q:"Si ce médecin n'a pas de place rapidement, acceptez-vous de voir le premier disponible de l'équipe ? Il a accès à votre dossier.",options:["Oui, le premier disponible de l'équipe","Non, je préfère attendre ce médecin"],when:a=>isGP(a)&&P.of(a.specialite).length>1&&!!a.medecin&&a.medecin!=="Peu importe, le premier disponible"},
   // Médecine générale : motif, détails, lieu (le délai souhaité est demandé à la fin, comme pour toutes les demandes)
   {id:"motif",kind:"choice",q:"Quel est le motif principal ?",options:GP_MOTIFS,when:isGP},
-  {id:"details",kind:"text",q:"Décrivez en quelques mots ce qui vous amène.",placeholder:"Ex. toux depuis 5 jours, un peu de fièvre le soir",optional:true,when:isGP},
+  {id:"details",kind:"text",q:"Décrivez en quelques mots la raison de votre demande de rendez-vous.",placeholder:"Ex. toux depuis 5 jours, un peu de fièvre le soir",minLen:5,max:500,when:isGP},
   // Autres prestataires (spécialiste, dentiste, psychologue…) : première fois ou non, et la raison
   {id:"premiere",kind:"choice",q:"Est-ce la première fois que vous consultez ce prestataire ?",options:["Oui, c'est la première fois","Non, je l'ai déjà consulté"],when:a=>!isGP(a)&&!chosenProv(a)},
-  {id:"raison",kind:"text",q:"Pour quelle raison souhaitez-vous ce rendez-vous ?",placeholder:"Ex. contrôle annuel, douleur au genou depuis 2 semaines",when:a=>!isGP(a)},
+  {id:"raison",kind:"text",q:"Pour quelle raison souhaitez-vous ce rendez-vous ?",placeholder:"Ex. contrôle annuel, douleur au genou depuis 2 semaines",minLen:5,max:500,when:a=>!isGP(a)},
   {id:"moment",kind:"multi",q:"Quels moments vous conviennent ? Vous pouvez en choisir plusieurs.",options:["Matin","Midi","Après-midi","Fin de journée","Peu importe"],exclusive:"Peu importe"},
   {id:"lieu",kind:"choice",q:"Vous préférez :",options:["Consultation au centre","Visite à domicile","Téléconsultation"],when:isGP}
  ],
@@ -336,8 +336,7 @@ const G_SYMPT=["Fièvre","Toux, rhume ou mal de gorge","Douleur","Ventre ou dige
 const G_TRAIT=["Un effet secondaire","Une question sur la dose","J'ai oublié ou arrêté le traitement","Un autre médicament en même temps","Autre"];
 const G_ADMIN=["Certificat médical","Attestation","Formulaire à compléter","Autre document"];
 const gAlt=(flow,id,alt)=>{ const s=FLOWS[flow].find(x=>x.id===id); if(s) s.g=alt; };
-gAlt("rdv","details",null);
-gAlt("rdv","raison",{id:"raison",kind:"choice",q:"Pour quelle raison souhaitez-vous ce rendez-vous ?",options:["Contrôle ou suivi","Nouveau problème","Douleur","Résultats à discuter","Autre"],when:a=>!isGP(a)});
+// rendez-vous : la raison reste écrite (obligatoire), même en réponses guidées
 gAlt("question","texte",[
   {id:"precision",kind:"multi",q:"Quel type de symptôme ? Vous pouvez en choisir plusieurs.",options:G_SYMPT,when:a=>a.sujet==="Un symptôme"},
   {id:"precision",kind:"choice",q:"À propos de votre traitement :",options:G_TRAIT,when:a=>a.sujet==="Un traitement en cours"},
@@ -1987,7 +1986,7 @@ function answerUI(s){
   if(s.kind==="drug") return drugUI();
   if(s.kind==="choice") return `<div class="answer"><div class="opts">${optsOf(s).map(o=>`<button class="opt" data-o="${esc(o)}">${esc(o)}</button>`).join("")}</div></div>`;
   if(s.kind==="multi") return `<div class="answer"><p class="hint" style="margin:0 0 8px">Plusieurs choix possibles</p><div class="opts">${optsOf(s).map(o=>`<button class="opt multi" aria-pressed="false" data-m="${esc(o)}"><span class="box" aria-hidden="true"></span>${esc(o)}</button>`).join("")}</div><div class="btnrow"><button class="btn" id="mnext" disabled>Continuer</button></div></div>`;
-  return `<div class="answer"><label for="ta" class="hint">${s.optional?"Facultatif":"Votre réponse"}</label><textarea id="ta" rows="3" maxlength="2000" placeholder="${esc(s.placeholder||"")}"></textarea><div class="btnrow"><button class="btn" id="tnext" ${s.optional?"":"disabled"}>Continuer</button></div></div>`;
+  return `<div class="answer"><label for="ta" class="hint">${s.optional?"Facultatif":"Votre réponse"}</label><textarea id="ta" rows="3" maxlength="${s.max||2000}" placeholder="${esc(s.placeholder||"")}"></textarea>${s.minLen?`<p class="hint small" style="margin:4px 0 0">Obligatoire : quelques mots suffisent.</p>`:""}<div class="btnrow"><button class="btn" id="tnext" ${s.optional?"":"disabled"}>Continuer</button></div></div>`;
 }
 function bindAnswer(s){
   if(s.kind==="files"){ const F=S.flowFiles, inp=$("#ffile");
@@ -2008,7 +2007,7 @@ function bindAnswer(s){
       next.disabled=!btns.some(x=>x.getAttribute("aria-pressed")==="true"); });
     next.onclick=()=>{ S.answers[s.id]=btns.filter(b=>b.getAttribute("aria-pressed")==="true").map(b=>b.dataset.m).join(", "); render(); }; }
   if(s.kind==="text"){ const ta=$("#ta"), n=$("#tnext"); ta.focus({preventScroll:true});
-    ta.oninput=()=>{ if(!s.optional) n.disabled=!ta.value.trim(); }; n.onclick=()=>{ S.answers[s.id]=ta.value.trim(); render(); }; }
+    ta.oninput=()=>{ if(!s.optional) n.disabled=ta.value.trim().length<(s.minLen||1); }; n.onclick=()=>{ S.answers[s.id]=ta.value.trim(); render(); }; }
 }
 const MAXBOX=6;
 const boxes = l => Math.min(MAXBOX, Math.max(1, (S.drug.qty||{})[l]||1));
@@ -2193,7 +2192,7 @@ function patientReq(a){
    ===================================================================== */
 // Agenda Rosa des professionnels : chacun s'y connecte avec son propre compte Rosa
 const ROSA_PRO_URL="https://hp-calendar.rosa.be/";
-const APP_VERSION="20261127a";
+const APP_VERSION="20261129a";
 const versionHTML = () => `<p class="hint appver" translate="no">Version ${APP_VERSION}</p>`;
 const ROLE_LABEL={secretariat:"Secrétariat",provider:"Prestataire",admin:"Administrateur",gestion:"Administration",patient:"Patient"};
 const isDesk = () => S.me.role==="secretariat"||S.me.role==="admin";
