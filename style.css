@@ -2330,3 +2330,8 @@ span.medit{font-style:italic}
   .medrow.recrow{grid-template-columns:auto minmax(0,1fr)}
   .medrow.recrow .recacts{grid-column:1 / -1;max-width:none;justify-content:flex-start;padding-left:44px}
 }
+/* Aide patient : thèmes, recherche, boutons d'action */
+.helpq{width:100%;margin:10px 0 6px;font:inherit;padding:11px 14px;border:1.5px solid var(--line);border-radius:12px;background:var(--surface)}
+.helpth{margin:18px 2px 6px;font-size:15px;color:var(--brand,#702629)}
+.faq .faqacts{margin:4px 0 10px;flex-wrap:wrap;gap:6px}
+.faq .faqacts .btn.small{padding:7px 12px;font-size:14px}

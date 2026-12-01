@@ -1502,6 +1502,7 @@ function renderAuth(a){
     <div id="f-msg"></div>
     <button class="btn full" type="submit">${m==="signup"?"Créer mon compte":m==="forgot"?"Recevoir un lien par e-mail":"Me connecter"}</button>
     ${m==="login"?`<button type="button" class="linkbtn" id="m-forgot">Mot de passe oublié ?</button>`:""}
+    ${m==="forgot"?`<p class="hint small">Pas reçu l'e-mail après quelques minutes ? Vérifiez vos courriers indésirables (spam).</p>`:""}
     ${m==="forgot"?`<button type="button" class="linkbtn" id="m-back">Retour à la connexion</button>`:""}
    </form>
    ${m!=="signup"?PRIVACY:""}
@@ -1586,7 +1587,7 @@ function renderPending(a){
   a.innerHTML=`<div class="top">${BRAND}<button class="iconbtn" id="logout" aria-label="Se déconnecter" title="Se déconnecter">${IC.user}</button></div>
   <div class="langbar">${langPickerHTML()}</div>
   <h1 class="hello">Bonjour ${esc(S.me.first_name||"")}</h1>
-  <div class="promise" style="margin:12px 0 18px;max-width:none"><b>Votre compte est en attente de validation</b><span>Le secrétariat vérifie que vous êtes bien patient du centre. Vous pourrez ensuite envoyer vos demandes. Revenez dans l'app après la validation.</span></div>
+  <div class="promise" style="margin:12px 0 18px;max-width:none"><b>Votre compte est en attente de validation</b><span>Le secrétariat vérifie que vous êtes bien patient du centre. Vous pourrez ensuite envoyer vos demandes. Revenez dans l'app après la validation. Une question ? Appelez le secrétariat au 02 781 18 75.</span></div>
   ${BANNER112}
   ${S.news.length?`<div class="sechead"><h2>Actualités</h2></div><div class="newslist">${S.news.map(n=>newsCard(n,true,true)).join("")}</div>`:""}`;
   $("#logout").onclick=logout; bindLangPicker();
@@ -1797,30 +1798,73 @@ function openTour(){
     v.querySelector("#t-next").focus(); };
   paint(); document.body.appendChild(v); addEventListener("keydown",key);
 }
-const FAQ=[
- ["Puis-je utiliser l'app en cas d'urgence ?","Non. Urgence vitale : appelez le 112. Pour une question urgente pendant les heures d'ouverture, appelez le centre au 02 781 18 75."],
- ["Dans combien de temps aurai-je une réponse ?","À la fin de chaque demande, vous indiquez pour quand vous souhaitez une réponse. L'équipe décide ensuite du délai en fonction du contenu de votre demande : en général dans les 24 heures pour « Le plus tôt possible » et dans les 72 heures pour « Dans les prochains jours ». Ces délais comptent uniquement les heures d'ouverture du centre."],
- ["Qui lit mes messages ?","Uniquement l'équipe du centre : le prestataire concerné et le secrétariat. Vos données restent en Europe, sont protégées et ne sont jamais vendues."],
- ["Comment prendre rendez-vous ?","Touchez « Demander un rendez-vous », choisissez la consultation et le motif. Le secrétariat vous répond dans la conversation avec une proposition. Vous pouvez aussi réserver en ligne sur Rosa (rosa.be)."],
- ["Pourquoi ma demande est-elle passée par le secrétariat ?","Certains prestataires préfèrent que les demandes passent d'abord par le secrétariat. C'est aussi le cas si vous n'avez encore jamais consulté ce prestataire. Le secrétariat lit votre demande et la transmet à la bonne personne."],
- ["Comment renouveler un médicament ?","Touchez « Renouveler un médicament », tapez les premières lettres du nom, choisissez la boîte, puis envoyez. Si le médecin accepte, votre pharmacien retrouve la prescription avec votre carte d'identité. Vos médicaments déjà accordés apparaissent sur l'accueil : un bouton permet de les redemander."],
- ["Comment envoyer une photo, un document ou un message vocal ?","Dans une conversation : le trombone pour une photo ou un PDF, l'icône de scanner pour photographier un document papier, et le micro pour un message vocal. Pour le vocal : touchez le micro une fois, parlez, puis touchez ➤ pour envoyer."],
- ["Comment faire une demande pour mon enfant ?","Dans Mon compte → Ma famille, ajoutez votre enfant de moins de 16 ans. Après validation par le centre, choisissez son prénom au début de chaque demande."],
- ["Comment être prévenu d'une réponse ?","Par e-mail (sans aucune information médicale) et par notification sur votre téléphone. Réglez-les dans Notifications (la cloche). Sur iPhone, ajoutez d'abord l'app à l'écran d'accueil."],
- ["Une conversation a disparu, pourquoi ?","Pour protéger vos données, les conversations sont effacées 15 jours après leur clôture. Vous recevez un rappel 2 jours avant : ouvrez-la et touchez « Enregistrer la conversation (PDF) » si vous souhaitez la garder."],
- ["Comment changer la langue de l'app ?","Dans Mon compte, rubrique « Langue de l'application ». Les messages du centre restent écrits en français."],
- ["J'ai oublié mon mot de passe","Sur l'écran de connexion, touchez « Mot de passe oublié ? » et suivez le lien reçu par e-mail."],
- ["Comment supprimer mon compte ?","Dans Mon compte, rubrique « Mes données ». Vous pouvez aussi y télécharger une copie de vos données."]
+// Aide patient : questions fréquentes par thème, avec recherche et boutons d'action
+const HELP_THEMES=[
+ ["Rendez-vous",[
+  ["Comment prendre un rendez-vous ?","Pour une consultation habituelle, réservez en ligne sur Rosa. Vous pouvez aussi faire une demande « Rendez-vous » dans l'app : le centre vous propose un créneau. Pour une urgence du jour, appelez le centre au 02 781 18 75.",[["Demander un rendez-vous","rdv"],["Réserver sur Rosa","rosa"]],"rdv rendez vous consultation rosa medecin docteur creneau dispo"],
+  ["Comment annuler ou déplacer un rendez-vous ?","Un rendez-vous pris sur Rosa s'annule ou se déplace dans Rosa, avec le lien de l'e-mail de confirmation. Sinon, appelez le centre au moins 24 heures à l'avance pour libérer la place.",[["Réserver sur Rosa","rosa"],["Appeler le centre","tel"]],"annuler annulation deplacer decaler reporter empeche venir"],
+  ["J'ai besoin d'un rendez-vous aujourd'hui","Les rendez-vous d'urgence du jour ne se réservent pas en ligne : appelez le centre dès 9 h au 02 781 18 75.",[["Appeler le centre","tel"]],"urgent aujourd hui vite urgence jour meme"]]],
+ ["Médicaments",[
+  ["Comment renouveler mes médicaments ?","Faites une demande « Prescription » et choisissez vos médicaments. Le médecin accepte ou refuse chaque médicament. L'ordonnance électronique est ensuite disponible en pharmacie avec votre carte d'identité.",[["Demander une prescription","prescription"]],"renouveler renouvellement ordonnance prescription medicament medoc traitement pilule pharmacie"],
+  ["La pharmacie ne trouve pas mon ordonnance","Vérifiez dans « Mes demandes » que votre demande est traitée et que le médicament a été accepté. La pharmacie lit l'ordonnance électronique avec votre carte d'identité. Si le problème continue, appelez le centre.",[["Voir mes demandes","reqs"],["Appeler le centre","tel"]],"pharmacie pharmacien trouve ordonnance recipe"]]],
+ ["Résultats et documents",[
+  ["Comment recevoir mes résultats ?","Faites une demande « Résultats » : indiquez l'examen et qui l'a demandé. Si c'est un médecin hors du centre, choisissez le médecin du centre qui vous recontactera. Il vous répond dans l'app ou vous propose un rendez-vous si nécessaire.",[["Demander mes résultats","resultats"]],"resultat analyse prise sang labo radio echographie scanner irm examen"],
+  ["Rapport pour la mutuelle, l'employeur, une assurance","Faites une demande « Rapport » : indiquez pour qui et pour quand, et joignez le formulaire s'il y en a un.",[["Demander un rapport","rapport"]],"rapport mutuelle medecin conseil employeur travail incapacite assurance formulaire"],
+  ["Certificat, attestation ou autre document","Faites une demande « Document ». L'équipe vous dira si une consultation est nécessaire.",[["Faire une demande de document","document"]],"certificat attestation papier document ecole sport justificatif"]]],
+ ["Mon compte et l'app",[
+  ["Mon compte n'est pas encore validé","Après l'inscription, le secrétariat vérifie que vous êtes bien patient du centre, pendant les heures d'ouverture. Vous pourrez ensuite envoyer vos demandes.",[["Appeler le centre","tel"]],"compte valide validation inscription inscrit attente active"],
+  ["J'ai oublié mon mot de passe","Sur l'écran de connexion, touchez « Mot de passe oublié ? » et suivez le lien reçu par e-mail.",[],"mot passe oublie password connexion connecter identifiant login"],
+  ["Comment faire une demande pour mon enfant ?","Dans Mon compte, rubrique « Ma famille », ajoutez votre enfant. Après validation par le centre, vous pourrez faire des demandes en son nom.",[["Ouvrir Mon compte","account"]],"enfant fils fille bebe famille ajouter parent"],
+  ["Pourquoi je ne peux pas écrire dans la conversation ?","Le centre vous répond dans la conversation. Vous pourrez y écrire si l'équipe vous pose une question. Pour autre chose, faites une nouvelle demande.",[],"ecrire repondre message envoyer conversation bloque"],
+  ["Je ne reçois pas les notifications","Sur l'écran d'accueil, touchez « Notifications sur cet appareil » et acceptez. Si c'est bloqué : Réglages du téléphone, puis CMPL, puis Notifications.",[["Retour à l'accueil","home"]],"notification notif alerte prevenu"],
+  ["Dans combien de temps aurai-je une réponse ?","À la fin de chaque demande, vous indiquez pour quand vous souhaitez une réponse. L'équipe décide ensuite du délai en fonction du contenu de votre demande : en général dans les 24 heures pour « Le plus tôt possible » et dans les 72 heures pour « Dans les prochains jours ». Ces délais comptent uniquement les heures d'ouverture du centre.",[],"delai temps reponse attendre quand combien"],
+  ["Qui lit mes messages ?","Uniquement l'équipe du centre : le prestataire concerné et le secrétariat. Vos données restent en Europe, sont protégées et ne sont jamais vendues.",[],"qui lit confidentiel donnees prive securite"],
+  ["Une conversation a disparu, pourquoi ?","Pour protéger vos données, les conversations sont effacées 15 jours après leur clôture. Vous recevez un rappel 2 jours avant : ouvrez-la et touchez « Enregistrer la conversation (PDF) » si vous souhaitez la garder.",[],"disparu efface supprime conversation historique pdf"],
+  ["Comment changer la langue de l'app ?","Dans Mon compte, rubrique « Langue de l'application ». Les messages du centre restent écrits en français.",[["Ouvrir Mon compte","account"]],"langue language taal anglais neerlandais turc arabe traduction"],
+  ["Comment supprimer mon compte ?","Dans Mon compte, rubrique « Mes données ». Vous pouvez aussi y télécharger une copie de vos données.",[["Ouvrir Mon compte","account"]],"supprimer effacer compte donnees copie"]]],
+ ["Infos pratiques",[
+  ["Puis-je utiliser l'app en cas d'urgence ?","Non. Urgence vitale : appelez le 112. Pour une question urgente pendant les heures d'ouverture, appelez le centre au 02 781 18 75.",[["Appeler le centre","tel"]],"urgence urgent grave"],
+  ["Quels sont les horaires du centre ?","Du lundi au vendredi, de 9 h à 19 h.",[["Appeler le centre","tel"]],"horaire heure ouvert ouverture ferme samedi dimanche weekend"],
+  ["Où se trouve le centre ?","Centre Médical Prince de Liège, 21-23 rue du Potaerdenberg, 1070 Anderlecht.",[["Voir l'itinéraire","map"]],"adresse ou situe trouver acces itineraire venir plan"]]]
 ];
+const helpVisible=it=>S.guided||!/^Pourquoi je ne peux pas écrire/.test(it[0]);
+const FAQ=HELP_THEMES.flatMap(([,items])=>items.map(([q,r])=>[q,r]));
+const helpNorm=x=>String(x||"").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/[^a-z0-9 ]/g," ");
+const HELP_STOP=new Set("je j me mon ma mes le la les un une des de du d pour comment est ce que qui quoi faire peux puis il elle on a au aux et ou en y pas plus avec sur dans".split(" "));
+const helpLev=(a,b)=>{ if(Math.abs(a.length-b.length)>1) return 9; let p=[...Array(b.length+1).keys()]; for(let i=1;i<=a.length;i++){ const c=[i]; for(let j=1;j<=b.length;j++) c[j]=Math.min(p[j]+1,c[j-1]+1,p[j-1]+(a[i-1]===b[j-1]?0:1)); p=c; } return p[b.length]; };
+function helpSearch(q){
+  const words=helpNorm(tr(q)).split(/\s+/).filter(w=>w.length>1&&!HELP_STOP.has(w)), qn=helpNorm(q).split(/\s+/).filter(w=>w.length>1&&!HELP_STOP.has(w));
+  const all=[...new Set([...words,...qn])]; if(!all.length) return null;
+  const out=[];
+  HELP_THEMES.forEach(([,items])=>items.filter(helpVisible).forEach(it=>{ const hay=helpNorm(`${it[0]} ${it[1]} ${it[3]||""} ${tr(it[0])} ${tr(it[1])}`).split(/\s+/);
+    let sc=0; all.forEach(w=>{ if(hay.includes(w)) sc+=2; else if(w.length>3&&hay.some(h=>h.length>3&&(h.startsWith(w)||w.startsWith(h)||(w.length>4&&helpLev(w,h)<=1)))) sc+=1; });
+    if(sc) out.push([sc,it]); }));
+  return out.sort((x,y)=>y[0]-x[0]).slice(0,5).map(x=>x[1]);
+}
+function helpItemHTML(it,open){ const [q,r,acts]=it;
+  return `<details class="faq"${open?" open":""}><summary>${esc(q)}</summary><p>${esc(r)}</p>${acts&&acts.length?`<div class="btnrow faqacts">${acts.map(([l,k])=>`<button type="button" class="btn ghost small" data-helpact="${k}">${esc(l)}</button>`).join("")}</div>`:""}</details>`; }
+function helpAct(k){
+  if(["rdv","prescription","resultats","rapport","document"].includes(k)) return startFlow(k);
+  if(k==="rosa") return window.open("https://rosa.be/fr/org/org-el-mourad/","_blank","noopener");
+  if(k==="tel") { location.href="tel:+3227811875"; return; }
+  if(k==="map") return window.open("https://www.google.com/maps/search/?api=1&query="+encodeURIComponent("21-23 rue du Potaerdenberg, 1070 Anderlecht"),"_blank","noopener");
+  if(["reqs","account","home"].includes(k)){ S.screen=k; render(); scrollTo(0,0); }
+}
 function patientHelp(a){
+  const q=S.helpQ||"", res=q.trim()?helpSearch(q):null;
   a.innerHTML=`<div class="convhead"><button class="back" id="back" aria-label="Retour">${IC.back}</button><div><h2>Aide</h2><small>Questions fréquentes</small></div></div>
+  <input id="helpq" class="helpq" type="search" placeholder="Rechercher : ordonnance, mot de passe, horaires…" aria-label="Rechercher dans l'aide" value="${esc(q)}">
+  <div id="helpres">${res?(res.length?`<div class="faqlist">${res.map((it,i)=>helpItemHTML(it,i===0)).join("")}</div>`:`<div class="empty">Aucune réponse trouvée. Choisissez un thème ci-dessous ou appelez le secrétariat.</div>`):""}</div>
+  ${HELP_THEMES.map(([th,items])=>`<h3 class="helpth">${esc(th)}</h3><div class="faqlist">${items.filter(helpVisible).map(it=>helpItemHTML(it,false)).join("")}</div>`).join("")}
   <section class="card helptour"><h3>Visite guidée</h3><p class="hint">Revoyez en une minute ce que l'app peut faire pour vous.</p><button class="btn" id="tourgo">Revoir la visite guidée</button></section>
-  <div class="faqlist">${FAQ.map(([q,r])=>`<details class="faq"><summary>${esc(q)}</summary><p>${esc(r)}</p></details>`).join("")}</div>
   <section class="card helpcontact"><h3>Une autre question ?</h3><p>Appelez le secrétariat pendant les heures d'ouverture du centre : <a href="tel:+3227811875" translate="no">02 781 18 75</a></p><p class="hint">Urgence vitale : appelez le 112.</p></section>
   <section class="card helpcontact"><h3>Une idée ou un problème avec l'app ?</h3><p>Dites-nous ce qui pourrait être amélioré, ou ce qui ne marche pas.</p><div class="btnrow"><button type="button" class="btn ghost" id="fbopen">💡 Suggestion</button><button type="button" class="btn ghost" id="fbopen2">⚠️ Signaler un problème</button></div></section>`;
   $("#fbopen").onclick=()=>openFeedback("suggestion"); $("#fbopen2").onclick=()=>openFeedback("probleme");
-  $("#back").onclick=()=>{S.screen="home";render()};
+  $("#back").onclick=()=>{S.screen="home";S.helpQ="";render()};
   $("#tourgo").onclick=()=>openTour();
+  const hq=$("#helpq"); let t; hq.oninput=()=>{ clearTimeout(t); t=setTimeout(()=>{ S.helpQ=hq.value; const r=hq.value.trim()?helpSearch(hq.value):null;
+    const box=$("#helpres"); box.innerHTML=r?(r.length?`<div class="faqlist">${r.map((it,i)=>helpItemHTML(it,i===0)).join("")}</div>`:`<div class="empty">Aucune réponse trouvée. Choisissez un thème ci-dessous ou appelez le secrétariat.</div>`):""; },200); };
+  a.onclick=e=>{ const b=e.target.closest("[data-helpact]"); if(b){ e.preventDefault(); helpAct(b.dataset.helpact); } };
 }
 function patientAccount(a){
   const m=S.me;
@@ -2192,7 +2236,7 @@ function patientReq(a){
    ===================================================================== */
 // Agenda Rosa des professionnels : chacun s'y connecte avec son propre compte Rosa
 const ROSA_PRO_URL="https://hp-calendar.rosa.be/";
-const APP_VERSION="20261129a";
+const APP_VERSION="20261201a";
 const versionHTML = () => `<p class="hint appver" translate="no">Version ${APP_VERSION}</p>`;
 const ROLE_LABEL={secretariat:"Secrétariat",provider:"Prestataire",admin:"Administrateur",gestion:"Administration",patient:"Patient"};
 const isDesk = () => S.me.role==="secretariat"||S.me.role==="admin";
