@@ -341,6 +341,7 @@ gAlt("question","texte",[
   {id:"precision",kind:"multi",q:"Quel type de symptôme ? Vous pouvez en choisir plusieurs.",options:G_SYMPT,when:a=>a.sujet==="Un symptôme"},
   {id:"precision",kind:"choice",q:"À propos de votre traitement :",options:G_TRAIT,when:a=>a.sujet==="Un traitement en cours"},
   {id:"precision",kind:"choice",q:"De quel document avez-vous besoin ?",options:G_ADMIN,when:a=>a.sujet==="Un document administratif"},
+  {id:"texte",kind:"text",q:"Écrivez votre question en quelques mots.",placeholder:"Ex. puis-je prendre mon traitement le matin plutôt que le soir ?",minLen:5,max:500},
   {id:"attente",kind:"choice",q:"Qu'attendez-vous du centre ?",options:["Une réponse par message","Être rappelé(e) par téléphone","Un rendez-vous","Je ne sais pas, le centre me conseille"]}]);
 gAlt("prescription","remarque",{id:"remarque",kind:"choice",q:"Une précision pour le médecin ?",options:["Rien de particulier","Je suis presque à court","J'ai des effets secondaires","Ma dose a été changée"]});
 gAlt("rapport","destinataire",{id:"destinataire",kind:"choice",q:"Pour qui est ce rapport ?",options:["Mutuelle ou médecin-conseil","Employeur ou médecine du travail","Assurance","École ou crèche","Autre"]});
@@ -1654,7 +1655,7 @@ function newsBanner(n){ const poster=n.image_path;
 function openNewSheet(){
   const v=document.createElement("div"); v.className="modal sheetmodal"; v.setAttribute("role","dialog"); v.setAttribute("aria-modal","true"); v.setAttribute("aria-labelledby","ns-t");
   v.innerHTML=`<div class="sheet"><div class="grab" aria-hidden="true"></div><div class="sheethead"><h2 id="ns-t">Que souhaitez-vous faire ?</h2><button type="button" class="cbtn sm" id="ns-x" aria-label="Fermer">✕</button></div>
-    <div class="actions sheetacts">${PATIENT_TYPES.map(k=>[k,TYPES[k]]).map(([k,t])=>{ const off=k==="question"&&guidedOn(); return `<button class="act t-${k}${off?" soon":""}" data-nstart="${k}" ${off?'aria-disabled="true"':""}><div class="ic">${IC[k]}</div><b>${t.title}</b><span>${off?"Bientôt disponible":t.desc}</span></button>`; }).join("")}</div></div>`;
+    <div class="actions sheetacts">${PATIENT_TYPES.map(k=>[k,TYPES[k]]).map(([k,t])=>{ const off=false; return `<button class="act t-${k}${off?" soon":""}" data-nstart="${k}" ${off?'aria-disabled="true"':""}><div class="ic">${IC[k]}</div><b>${t.title}</b><span>${off?"Bientôt disponible":t.desc}</span></button>`; }).join("")}</div></div>`;
   document.body.appendChild(v); document.body.classList.add("sheeton");
   const close=()=>{ v.classList.add("closing"); document.body.classList.remove("sheeton"); removeEventListener("keydown",esc_); setTimeout(()=>v.remove(),180); };
   const esc_=e=>{ if(e.key==="Escape") close(); }; addEventListener("keydown",esc_);
@@ -1780,7 +1781,7 @@ function markTourDone(){ if(!S.me) return; const now=new Date().toISOString(); S
   sb.from("profiles").update({tour_done_at:now}).eq("id",S.me.id).then(()=>{},()=>{}); }
 function openTour(){
   if(document.querySelector(".tour")) return;
-  const TOUR=guidedOn()?TOUR_ALL.filter(s=>s.ic!=="question"):TOUR_ALL;
+  const TOUR=TOUR_ALL;
   let i=0; const v=document.createElement("div"); v.className="tour"; v.setAttribute("role","dialog"); v.setAttribute("aria-modal","true"); v.setAttribute("aria-label","Visite guidée");
   const close=()=>{ markTourDone(); v.remove(); removeEventListener("keydown",key); };
   const key=e=>{ if(e.key==="Escape") close(); else if(e.key==="ArrowRight"&&i<TOUR.length-1){ i++; paint(); } else if(e.key==="ArrowLeft"&&i>0){ i--; paint(); } };
@@ -1997,7 +1998,7 @@ async function exportMyData(){
 }
 
 /* ----- formulaire guidé ----- */
-function startFlow(k, preset, pour){ if(k==="question"&&guidedOn()){ toast("Cette fonctionnalité n\'est pas encore disponible."); return; } (S.flowFiles||[]).forEach(f=>f.url&&URL.revokeObjectURL(f.url)); S.flowFiles=[]; S.flow=k; S.answers=pour&&kids().length?{pour}:{}; S.drug={q:"",basket:preset?[...preset]:[],manual:false}; S.screen="flow"; render(); scrollTo(0,0); }
+function startFlow(k, preset, pour){ (S.flowFiles||[]).forEach(f=>f.url&&URL.revokeObjectURL(f.url)); S.flowFiles=[]; S.flow=k; S.answers=pour&&kids().length?{pour}:{}; S.drug={q:"",basket:preset?[...preset]:[],manual:false}; S.screen="flow"; render(); scrollTo(0,0); }
 const activeSteps = () => FLOWS[S.flow].flatMap(s=>guidedOn()&&("g" in s)?(s.g==null?[]:[].concat(s.g)):[s]).filter(s=>!s.when||s.when(S.answers));
 function patientFlow(a){
   const steps=activeSteps();
@@ -2218,7 +2219,7 @@ function patientReq(a){
   a.className="wrap chatpage";
   a.innerHTML=`<div class="convhead sticky"><button class="back" id="back" aria-label="Retour">${IC.back}</button>${PAV.get(r.provider_id)?avatarHTML(PAV.get(r.provider_id),"",40):`<div class="ic avatar">${IC[r.type]}</div>`}<div style="min-width:0"><h2>${esc(reqWho(r))}</h2><small>${TYPES[r.type].label}${r.child_id?` · pour ${esc(childFirst(r.child_id))}`:""} · ${stLabelP(r)}</small></div></div>
   ${chatHTML(r,"patient")}${itemsHTML}
-  ${r.purged_at||r.status==="traite"?`<div class="closed"><b>${r.purged_at?"Conversation effacée":"Conversation clôturée par le centre"}</b><span>${r.purged_at?"":`Vous pouvez la relire jusqu'au ${fmtDate(purgeDate(r))}, date à laquelle elle sera effacée. <b>Pour la garder, enregistrez-la en PDF.</b> `}Pour une suite ou une autre question, ouvrez une nouvelle demande.</span>${r.purged_at?"":`<div class="btnrow savepdf"><button class="btn ghost" id="savepdf">${IC.doc} Enregistrer la conversation (PDF)</button></div>`}<div class="btnrow">${guidedOn()?"":`<button class="btn" id="newq">Nouvelle question</button>`}<button class="btn ghost" id="newr">Demander un rendez-vous</button></div></div>`
+  ${r.purged_at||r.status==="traite"?`<div class="closed"><b>${r.purged_at?"Conversation effacée":"Conversation clôturée par le centre"}</b><span>${r.purged_at?"":`Vous pouvez la relire jusqu'au ${fmtDate(purgeDate(r))}, date à laquelle elle sera effacée. <b>Pour la garder, enregistrez-la en PDF.</b> `}Pour une suite ou une autre question, ouvrez une nouvelle demande.</span>${r.purged_at?"":`<div class="btnrow savepdf"><button class="btn ghost" id="savepdf">${IC.doc} Enregistrer la conversation (PDF)</button></div>`}<div class="btnrow"><button class="btn" id="newq">Nouvelle question</button><button class="btn ghost" id="newr">Demander un rendez-vous</button></div></div>`
   :guidedReq(r)&&!r.patient_can_reply?`<div class="gwait"><b>Le centre vous répondra ici.</b><span>Pas besoin d'écrire : si l'équipe a besoin d'une précision, elle vous permettra de répondre dans cette conversation.</span><div class="btnrow"><button class="btn ghost" id="gnew">Faire une nouvelle demande</button></div></div><p class="hint center small">Urgence vitale : appelez le 112.</p>`
    :`${guidedReq(r)?`<div class="gask">✍️ <span>L'équipe vous invite à répondre à son message.</span></div>`:""}${composerHTML(key)}<p class="hint center small">Lu pendant les heures d'ouverture. Urgence vitale : appelez le 112.</p>`}`;
   $("#back").onclick=()=>{ clearPend(); S.screen="home"; render(); scrollTo(0,0); };
@@ -2236,7 +2237,7 @@ function patientReq(a){
    ===================================================================== */
 // Agenda Rosa des professionnels : chacun s'y connecte avec son propre compte Rosa
 const ROSA_PRO_URL="https://hp-calendar.rosa.be/";
-const APP_VERSION="20261201a";
+const APP_VERSION="20261201b";
 const versionHTML = () => `<p class="hint appver" translate="no">Version ${APP_VERSION}</p>`;
 const ROLE_LABEL={secretariat:"Secrétariat",provider:"Prestataire",admin:"Administrateur",gestion:"Administration",patient:"Patient"};
 const isDesk = () => S.me.role==="secretariat"||S.me.role==="admin";
