@@ -2335,3 +2335,14 @@ span.medit{font-style:italic}
 .helpth{margin:18px 2px 6px;font-size:15px;color:var(--brand,#702629)}
 .faq .faqacts{margin:4px 0 10px;flex-wrap:wrap;gap:6px}
 .faq .faqacts .btn.small{padding:7px 12px;font-size:14px}
+/* Où est le matériel */
+.eqlist{display:flex;flex-direction:column;gap:8px;margin:10px 0}
+.eqrow{display:flex;align-items:center;gap:10px;justify-content:space-between;background:var(--surface);border:1px solid var(--line);border-left:5px solid #2e7d32;border-radius:12px;padding:10px 12px;flex-wrap:wrap}
+.eqrow.away{border-left-color:#e07b00}
+.eqrow.edit{display:block;border-left-color:var(--line)}
+.eqmain{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1 1 220px}
+.eqmain b{font-size:16px}.eqmain small{color:var(--muted)}
+.eqok{color:#2e7d32;font-size:14px}.eqaway{color:#b35c00;font-size:14px}
+.eqacts{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.eqroom{margin:6px 0 0}
+.eqnone{color:var(--muted);font-size:14px;font-style:italic}

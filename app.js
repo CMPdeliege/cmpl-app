@@ -2237,7 +2237,7 @@ function patientReq(a){
    ===================================================================== */
 // Agenda Rosa des professionnels : chacun s'y connecte avec son propre compte Rosa
 const ROSA_PRO_URL="https://hp-calendar.rosa.be/";
-const APP_VERSION="20261201b";
+const APP_VERSION="20261202a";
 const versionHTML = () => `<p class="hint appver" translate="no">Version ${APP_VERSION}</p>`;
 const ROLE_LABEL={secretariat:"Secrétariat",provider:"Prestataire",admin:"Administrateur",gestion:"Administration",patient:"Patient"};
 const isDesk = () => S.me.role==="secretariat"||S.me.role==="admin";
@@ -4279,6 +4279,73 @@ function roomDay(roomId,d){
 }
 async function loadBookingsFrom(d){ const from=addDays(d,-7); if(S.rbookFrom&&from>=S.rbookFrom) return;
   const {data}=await sb.from("room_bookings").select("*").gte("on_date",from).order("on_date").limit(3000); S.rbook=data||[]; S.rbookFrom=from; }
+
+/* ----- Où est le matériel (migration 094) ----- */
+async function loadEquip(){ const r=await sb.from("equipment").select("*").order("name"); S.equipOk=!r.error; S.equip=r.error?[]:(r.data||[]); S.equipLoaded=true; if(S.equipOk) equipRtStart(); }
+let equipCh=null;
+function equipRtStart(){ if(equipCh) return; try{ equipCh=sb.channel("equip").on("postgres_changes",{event:"*",schema:"public",table:"equipment"},async()=>{ await loadEquip(); if(S.cscreen==="equip") render(); }).subscribe(); }catch(e){} }
+function myRoomNow(){
+  const d=todayISO(), now=new Date(), t=now.getHours()*60+now.getMinutes(); let best=null;
+  for(const r of (S.rooms||[]).filter(x=>x.active)){ for(const e of roomDay(r.id,d)){ if(e.user_id!==S.me.id||e.type==="free"||e.off) continue;
+    const cover=tmin(e.starts)<=t&&t<tmin(e.ends); if(cover) return r.name; if(!best) best=r.name; } }
+  return best;
+}
+const eqHome = e => e.home_location||"";
+const eqAway = e => !!e.holder_id || (e.location||"")!==(e.home_location||"");
+function equipStatusHTML(e){
+  if(!eqAway(e)) return eqHome(e)?`<span class="eqok">📍 À sa place : <b>${esc(eqHome(e))}</b></span>`:`<span class="eqnone">Place habituelle non indiquée : touchez le crayon pour l'ajouter</span>`;
+  const who=e.holder_id?(e.holder_id===S.me.id?"chez vous":`chez ${esc(staffName(e.holder_id))}`):"";
+  const since=e.moved_at?` · depuis ${new Date(e.moved_at).toDateString()===new Date().toDateString()?new Date(e.moved_at).toLocaleTimeString(LOC,{hour:"2-digit",minute:"2-digit"}):fmtDate(e.moved_at.slice(0,10))}`:"";
+  return `<span class="eqaway">🧳 ${who}${e.location?`${who?" · ":""}<b>${esc(e.location)}</b>`:""}${since}</span>`;
+}
+function equipHTML(){
+  const head=`<div class="chead"><div><h1>Où est le matériel</h1><p>Le matériel partagé du centre : qui l'a et dans quel local. Touchez « Chez moi » quand vous le prenez, « Rangé » quand vous le remettez à sa place.</p></div></div>`;
+  if(!S.equipLoaded) return head+`<p class="hint">Chargement…</p>`;
+  if(!S.equipOk) return head+`<div class="empty">Cette fonction nécessite la migration 094 dans Supabase.</div>`;
+  const E=S.eq||(S.eq={edit:null,add:false}), room=myRoomNow();
+  const list=(S.equip||[]).map(e=>E.edit===e.id?`<div class="eqrow edit"><div class="row2"><label class="fld">Nom<input type="text" id="eq-n" maxlength="80" value="${esc(e.name)}"></label><label class="fld">Place habituelle<input type="text" id="eq-h" maxlength="80" value="${esc(e.home_location||"")}" placeholder="Ex. armoire du local 2"></label></div>
+      <label class="fld">Remarque (facultatif)<input type="text" id="eq-x" maxlength="200" value="${esc(e.note||"")}" placeholder="Ex. électrodes dans la boîte bleue"></label>
+      <div class="btnrow"><button type="button" class="btn" data-eqsave="${e.id}">Enregistrer</button><button type="button" class="btn ghost danger" data-eqdel="${e.id}">Supprimer</button><button type="button" class="btn ghost" data-eqx>Annuler</button></div></div>`
+    :`<div class="eqrow${eqAway(e)?" away":""}"><div class="eqmain"><b>${esc(e.name)}</b>${equipStatusHTML(e)}${e.note?`<small>${esc(e.note)}</small>`:""}</div>
+      <div class="eqacts">${e.holder_id===S.me.id?"":`<button type="button" class="btn small" data-eqtake="${e.id}">Chez moi</button>`}${eqAway(e)?`<button type="button" class="btn ghost small" data-eqback="${e.id}">Rangé</button>`:""}<button type="button" class="iconbtn" data-eqedit="${e.id}" aria-label="Modifier ${esc(e.name)}">${SI.pencil||"✏️"}</button></div></div>`).join("");
+  return head+`<p class="hint eqroom">${room?`Votre local en ce moment, d'après les Locaux : <b>${esc(room)}</b>.`:`Aucun local ne vous est attribué en ce moment dans « Locaux » : l'app vous demandera où vous êtes.`}</p>
+    <div class="eqlist">${list||`<div class="empty">Aucun matériel pour l'instant.</div>`}</div>
+    ${E.add?`<section class="card"><h3>Ajouter du matériel</h3><div class="row2"><label class="fld">Nom<input type="text" id="eq-nn" maxlength="80" placeholder="Ex. Spiromètre"></label><label class="fld">Place habituelle (facultatif)<input type="text" id="eq-nh" maxlength="80" placeholder="Ex. armoire du local 2"></label></div>
+      <div class="btnrow"><button type="button" class="btn" id="eq-addok">Ajouter</button><button type="button" class="btn ghost" id="eq-addx">Annuler</button></div></section>`
+      :`<div class="btnrow"><button type="button" class="btn ghost" id="eq-add">＋ Ajouter du matériel</button></div>`}`;
+}
+function equipWhere(e,onDone){
+  const rooms=(S.rooms||[]).filter(r=>r.active), def=myRoomNow()||"";
+  tMsgDialog(`Où se trouve « ${esc(e.name)} » ?`,`<label class="fld">Local${rooms.length?`<select id="eqw-s"><option value="">Autre (à écrire)</option>${rooms.map(r=>`<option ${r.name===def?"selected":""}>${esc(r.name)}</option>`).join("")}</select>`:""}</label>
+    <label class="fld" id="eqw-tl" ${rooms.length&&def?"hidden":""}>Lieu<input type="text" id="eqw-t" maxlength="80" placeholder="Ex. bureau du Dr X, salle d'attente"></label>`,"Enregistrer","",async v=>{
+    const sel=v.querySelector("#eqw-s"), txt=v.querySelector("#eqw-t").value.trim(), where=(sel&&sel.value)||txt;
+    if(!where){ toast("Indiquez où se trouve le matériel."); return false; }
+    return await onDone(where); });
+  const sel=document.querySelector("#eqw-s"); if(sel) sel.onchange=()=>{ document.querySelector("#eqw-tl").hidden=!!sel.value; };
+}
+function bindEquip(){
+  if(!S.equipLoaded){ loadEquip().then(()=>{ if(S.cscreen==="equip") render(); }); if(!S.orgLoaded&&typeof loadOrg==="function") loadOrg().then(()=>{ if(S.cscreen==="equip") render(); }); return; }
+  const E=S.eq||(S.eq={edit:null,add:false}), byId=id=>(S.equip||[]).find(x=>x.id===+id);
+  const save=async(id,patch,msg)=>{ if(await run(()=>sb.from("equipment").update(patch).eq("id",+id),msg)){ await loadEquip(); render(); return true; } return false; };
+  $$("[data-eqtake]").forEach(b=>b.onclick=()=>{ const e=byId(b.dataset.eqtake), room=myRoomNow();
+    if(room) return save(e.id,{holder_id:S.me.id,location:room},`${e.name} : chez vous (${room})`);
+    equipWhere(e,where=>save(e.id,{holder_id:S.me.id,location:where},`${e.name} : chez vous (${where})`)); });
+  $$("[data-eqback]").forEach(b=>b.onclick=()=>{ const e=byId(b.dataset.eqback);
+    if(e.home_location) return save(e.id,{holder_id:null,location:e.home_location},`${e.name} : rangé`);
+    equipWhere(e,where=>save(e.id,{holder_id:null,location:where},`${e.name} : rangé`)); });
+  $$("[data-eqedit]").forEach(b=>b.onclick=()=>{ E.edit=+b.dataset.eqedit; render(); });
+  $$("[data-eqx]").forEach(b=>b.onclick=()=>{ E.edit=null; render(); });
+  $$("[data-eqsave]").forEach(b=>b.onclick=async()=>{ const e=byId(b.dataset.eqsave), n=$("#eq-n").value.trim(), h=$("#eq-h").value.trim()||null, x=$("#eq-x").value.trim()||null;
+    if(!n) return toast("Le nom ne peut pas être vide.");
+    const patch={name:n,home_location:h,note:x}; if(!eqAway(e)) patch.location=h;
+    if(await save(e.id,patch,"Enregistré")){ E.edit=null; render(); } });
+  $$("[data-eqdel]").forEach(b=>b.onclick=async()=>{ if(!confirmInline(b,"Supprimer ce matériel ?")) return;
+    if(await run(()=>sb.from("equipment").delete().eq("id",+b.dataset.eqdel),"Matériel supprimé")){ E.edit=null; await loadEquip(); render(); } });
+  const add=$("#eq-add"); if(add) add.onclick=()=>{ E.add=true; render(); $("#eq-nn")?.focus(); };
+  const ax=$("#eq-addx"); if(ax) ax.onclick=()=>{ E.add=false; render(); };
+  const ok=$("#eq-addok"); if(ok) ok.onclick=async()=>{ const n=$("#eq-nn").value.trim(), h=$("#eq-nh").value.trim()||null; if(!n) return toast("Indiquez le nom du matériel.");
+    if(await run(()=>sb.from("equipment").insert({name:n,home_location:h,location:h}),`${n} ajouté`)){ E.add=false; await loadEquip(); render(); } };
+}
 function roomsHTML(){
   const head=`<div class="chead"><div><h1>Locaux</h1><p>Qui occupe quel local, jour par jour : l'occupation habituelle (chaque semaine) et les changements exceptionnels.</p></div></div>`;
   if(!S.orgLoaded) return head+`<p class="hint">Chargement…</p>`;
@@ -4603,7 +4670,7 @@ function renderStaff(a){
   const sc=S.cscreen;
   const nav=staffNavHTML(sc);
   let body="";
-  if(sc==="dash") body=dashHTML(); else if(sc==="pfile") body=pfileHTML(); else if(sc==="visits") body=visitsHTML(); else if(sc==="handovers") body=handoversHTML(); else if(sc==="rooms") body=roomsHTML(); else if(sc==="checklists") body=checklistsHTML(); else if(sc==="cases") body=casesHTML(); else if(sc==="meetings") body=meetingsHTML(); else if(sc==="pause") body=pauseHTML(); else if(sc==="polls") body=pollsHTML(); else if(sc==="directory") body=directoryHTML(); else if(sc==="stats"&&isAdmin()) body=statsHTML(); else if(sc==="journal"&&isAdmin()) body=journalHTML(); else if(sc==="compose") body=composeHTML(); else if(sc==="inventory") body=inventoryHTML(); else if(sc==="tasks") body=tasksHTML(); else if(sc==="accounts") body=accountsHTML(); else if(sc==="news") body=newsAdminHTML(); else if(sc==="team") body=teamHTML(); else if(sc==="settings") body=settingsHTML(); else if(sc==="help") body=staffHelpHTML(); else if(sc==="leaves") body=leavesHTML(); else if(sc==="patients") body=patientsHTML(); else if(sc==="messages") body=teamHTML2(); else if(sc==="templates") body=templatesHTML(); else if(sc==="binder") body=binderHTML(); else if(sc==="desk") body=deskHTML(); else if(sc==="waitlist") body=waitlistHTML(); else if(sc==="fiches") body=fichesHTML(); else if(sc==="infos") body=infosHTML(); else if(sc==="feedback"&&isAdmin()) body=feedbackHTML(); else if(sc==="annonces"&&isAdmin()) body=annoncesHTML(); else if(sc==="hours"&&canOffice()) body=hoursHTML(); else if(sc==="cash"&&canOffice()) body=cashHTML(); else body=inboxHTML();
+  if(sc==="dash") body=dashHTML(); else if(sc==="pfile") body=pfileHTML(); else if(sc==="visits") body=visitsHTML(); else if(sc==="handovers") body=handoversHTML(); else if(sc==="rooms") body=roomsHTML(); else if(sc==="checklists") body=checklistsHTML(); else if(sc==="cases") body=casesHTML(); else if(sc==="meetings") body=meetingsHTML(); else if(sc==="pause") body=pauseHTML(); else if(sc==="polls") body=pollsHTML(); else if(sc==="directory") body=directoryHTML(); else if(sc==="stats"&&isAdmin()) body=statsHTML(); else if(sc==="journal"&&isAdmin()) body=journalHTML(); else if(sc==="compose") body=composeHTML(); else if(sc==="inventory") body=inventoryHTML(); else if(sc==="equip") body=equipHTML(); else if(sc==="tasks") body=tasksHTML(); else if(sc==="accounts") body=accountsHTML(); else if(sc==="news") body=newsAdminHTML(); else if(sc==="team") body=teamHTML(); else if(sc==="settings") body=settingsHTML(); else if(sc==="help") body=staffHelpHTML(); else if(sc==="leaves") body=leavesHTML(); else if(sc==="patients") body=patientsHTML(); else if(sc==="messages") body=teamHTML2(); else if(sc==="templates") body=templatesHTML(); else if(sc==="binder") body=binderHTML(); else if(sc==="desk") body=deskHTML(); else if(sc==="waitlist") body=waitlistHTML(); else if(sc==="fiches") body=fichesHTML(); else if(sc==="infos") body=infosHTML(); else if(sc==="feedback"&&isAdmin()) body=feedbackHTML(); else if(sc==="annonces"&&isAdmin()) body=annoncesHTML(); else if(sc==="hours"&&canOffice()) body=hoursHTML(); else if(sc==="cash"&&canOffice()) body=cashHTML(); else body=inboxHTML();
   document.body.classList.add("hasbar","sidenav"); document.body.classList.remove("ddopen");
   a.innerHTML=nav+(sc==="dash"?"":urgBannerHTML()+annBannerHTML())+(sc==="inbox"||sc==="messages"?bdayBannerHTML():"")+body;
   bindAnnBanner();
@@ -4621,7 +4688,7 @@ function renderStaff(a){
   $$("[data-dd]").forEach(b=>b.onclick=e=>{ e.stopPropagation(); openDD(b.dataset.dd); });
   const bk=$(".ddback"); if(bk) bk.onclick=closeDD;
   $$("[data-cs]").forEach(b=>b.onclick=()=>{ closeDD(); if(CREC&&b.dataset.cs!=="compose") composeRecStop(false); if("mtgo" in b.dataset) S.mtGroup=b.dataset.mtgo?+b.dataset.mtgo:null; S.cscreen=b.dataset.cs; render(); window.scrollTo(0,0); });
-  if(sc==="dash") bindDash(); else if(sc==="pfile") bindPfile(); else if(sc==="visits") bindVisits(); else if(sc==="handovers") bindHandovers(); else if(sc==="rooms") bindRooms(); else if(sc==="checklists") bindChecklists(); else if(sc==="cases") bindCases(); else if(sc==="meetings") bindMeetings(); else if(sc==="pause") bindPause(); else if(sc==="polls") bindPolls(); else if(sc==="directory") bindDirectory(); else if(sc==="stats"&&isAdmin()) bindStats(); else if(sc==="journal"&&isAdmin()) bindJournal(); else if(sc==="compose") bindCompose(); else if(sc==="inventory") bindInventory(); else if(sc==="tasks") bindTasks(); else if(sc==="accounts") bindAccounts(); else if(sc==="news") bindNewsAdmin(); else if(sc==="team") bindTeam(); else if(sc==="settings") bindSettings(); else if(sc==="help"||sc==="leaves") {} else if(sc==="patients") bindPatients(); else if(sc==="messages") bindTeam2(); else if(sc==="templates") bindTemplates(); else if(sc==="binder") bindBinder(); else if(sc==="desk") bindDesk(); else if(sc==="waitlist"){ if(S.waitlist) bindWaitlist(); } else if(sc==="fiches") bindFiches(); else if(sc==="infos") bindInfos(); else if(sc==="feedback"&&isAdmin()) bindFeedback(); else if(sc==="annonces"&&isAdmin()) bindAnnonces(); else if(sc==="hours"&&canOffice()) bindHours(); else if(sc==="cash"&&canOffice()) bindCash(); else bindInbox();
+  if(sc==="dash") bindDash(); else if(sc==="pfile") bindPfile(); else if(sc==="visits") bindVisits(); else if(sc==="handovers") bindHandovers(); else if(sc==="rooms") bindRooms(); else if(sc==="checklists") bindChecklists(); else if(sc==="cases") bindCases(); else if(sc==="meetings") bindMeetings(); else if(sc==="pause") bindPause(); else if(sc==="polls") bindPolls(); else if(sc==="directory") bindDirectory(); else if(sc==="stats"&&isAdmin()) bindStats(); else if(sc==="journal"&&isAdmin()) bindJournal(); else if(sc==="compose") bindCompose(); else if(sc==="inventory") bindInventory(); else if(sc==="equip") bindEquip(); else if(sc==="tasks") bindTasks(); else if(sc==="accounts") bindAccounts(); else if(sc==="news") bindNewsAdmin(); else if(sc==="team") bindTeam(); else if(sc==="settings") bindSettings(); else if(sc==="help"||sc==="leaves") {} else if(sc==="patients") bindPatients(); else if(sc==="messages") bindTeam2(); else if(sc==="templates") bindTemplates(); else if(sc==="binder") bindBinder(); else if(sc==="desk") bindDesk(); else if(sc==="waitlist"){ if(S.waitlist) bindWaitlist(); } else if(sc==="fiches") bindFiches(); else if(sc==="infos") bindInfos(); else if(sc==="feedback"&&isAdmin()) bindFeedback(); else if(sc==="annonces"&&isAdmin()) bindAnnonces(); else if(sc==="hours"&&canOffice()) bindHours(); else if(sc==="cash"&&canOffice()) bindCash(); else bindInbox();
 }
 
 /* ----- durée estimée des rendez-vous de médecine générale (visible par l'équipe seulement) ----- */
@@ -6795,6 +6862,7 @@ function navGroups(){
      ...(canPub()?[{cs:"news",ic:SI.news||IC.news,t:"Actualités"}]:[]),
      {cs:"fiches",ic:IC.doc,t:"Fiches conseils"},
      {cs:"inventory",ic:SI.box,t:"Inventaire",n:invOpen()},
+     {cs:"equip",ic:SI.pin,t:"Où est le matériel"},
      ...(isAdmin()?[{cs:"annonces",ic:SI.mega,t:"Annonces"},{cs:"feedback",ic:SI.idea,t:"Suggestions",n:fbNew()},{cs:"stats",ic:SI.stats,t:"Statistiques"},{cs:"journal",ic:SI.shield,t:"Journal et sauvegarde"}]:[])]}];
   return G;
 }
@@ -6929,7 +6997,7 @@ const VC_SCREENS = [
   [/suggestions?/,"feedback"],[/statistiques?|stats/,"stats"],[/reponses? types?|modeles?( de reponse)?/,"templates"],
   [/reglages|parametres|mon profil|mes notifications/,"settings"],[/infos? et documents|documents/,"infos"],[/accueil|guichet/,"desk"],
   [/ecrire a un patient|nouveau message patient/,"compose"],[/equipe|comptes? de l'equipe/,"team"]];
-const VC_SCREEN_NAME = {dash:"Tableau de bord",fiches:"Fiches conseils",patients:"Fiches patients",inbox:"Demandes",cases:"Discussions de cas",visits:"Visites à domicile",waitlist:"Listes d'attente",accounts:"Comptes à valider",messages:"Messages",tasks:"Tâches",handovers:"Transmissions",meetings:"Réunions",polls:"Sondages",pause:"Pause café",leaves:"Congés",directory:"Annuaire",rooms:"Locaux",checklists:"Checklists",hours:"Horaires",cash:"Caisse",news:"Actualités",inventory:"Inventaire",annonces:"Annonces",feedback:"Suggestions",stats:"Statistiques",templates:"Réponses types",settings:"Mon profil et notifications",infos:"Infos et documents",desk:"Accueil",compose:"Écrire à un patient",team:"Comptes de l'équipe"};
+const VC_SCREEN_NAME = {equip:"Où est le matériel",dash:"Tableau de bord",fiches:"Fiches conseils",patients:"Fiches patients",inbox:"Demandes",cases:"Discussions de cas",visits:"Visites à domicile",waitlist:"Listes d'attente",accounts:"Comptes à valider",messages:"Messages",tasks:"Tâches",handovers:"Transmissions",meetings:"Réunions",polls:"Sondages",pause:"Pause café",leaves:"Congés",directory:"Annuaire",rooms:"Locaux",checklists:"Checklists",hours:"Horaires",cash:"Caisse",news:"Actualités",inventory:"Inventaire",annonces:"Annonces",feedback:"Suggestions",stats:"Statistiques",templates:"Réponses types",settings:"Mon profil et notifications",infos:"Infos et documents",desk:"Accueil",compose:"Écrire à un patient",team:"Comptes de l'équipe"};
 
 // dates dites à voix haute → liste de {iso, s, e} (positions dans le texte normalisé)
 function vcDates(n){
