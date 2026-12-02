@@ -2237,7 +2237,7 @@ function patientReq(a){
    ===================================================================== */
 // Agenda Rosa des professionnels : chacun s'y connecte avec son propre compte Rosa
 const ROSA_PRO_URL="https://hp-calendar.rosa.be/";
-const APP_VERSION="20261202a";
+const APP_VERSION="20261202b";
 const versionHTML = () => `<p class="hint appver" translate="no">Version ${APP_VERSION}</p>`;
 const ROLE_LABEL={secretariat:"Secrétariat",provider:"Prestataire",admin:"Administrateur",gestion:"Administration",patient:"Patient"};
 const isDesk = () => S.me.role==="secretariat"||S.me.role==="admin";
@@ -3585,7 +3585,7 @@ const motOfDay = () => { const L=MOTS_L[motLen()]; return L[(dayNum()*7919)%L.le
 function motEval(g,a){ const n=a.length, r=Array(n).fill("x"), left={};
   for(let i=0;i<n;i++){ if(g[i]===a[i]) r[i]="g"; else left[a[i]]=(left[a[i]]||0)+1; }
   for(let i=0;i<n;i++){ if(r[i]!=="g"&&left[g[i]]){ r[i]="y"; left[g[i]]--; } } return r; }
-const motKey = () => "cmpl_mot_"+todayISO();
+const motKey = () => "cmpl_mot_"+(S.me?.id||"")+"_"+todayISO();
 function motState(){ const n=motOfDay().length; try{ const s=JSON.parse(localStorage.getItem(motKey())||"null"); if(s&&Array.isArray(s.g)&&s.g.every(w=>w.length===n)&&(s.cur||"").length<=n) return s; }catch(e){} return {g:[],done:false,won:false,cur:""}; }
 function motSave(s){ try{ localStorage.setItem(motKey(),JSON.stringify(s)); }catch(e){} }
 const MOT_EMO={g:"🟩",y:"🟨",x:"⬜"};
