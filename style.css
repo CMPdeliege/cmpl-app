@@ -2355,3 +2355,8 @@ span.medit{font-style:italic}
 .pchip{display:inline-block;padding:2px 8px;border-radius:999px;background:#e8f3ea;color:#1f5130;font-size:12px;font-weight:600}
 .pchip.old{background:#fdf0dc;color:#8a4b00}.pchip.late{background:#fbe1e1;color:#9b1c1c}
 .attprev .attpeek{margin-left:auto;white-space:nowrap;padding:6px 10px;font-size:14px}
+/* Document partagé depuis une autre app */
+.shopts{display:flex;flex-direction:column;gap:8px}
+.shopts .btn{justify-content:flex-start;text-align:left}
+.sharebar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:#fdf6e3;border:1px solid #ecd9a7;color:#6b4e00;border-radius:12px;padding:9px 12px;margin:0 0 12px;font-size:14px}
+.sharebar .linkbtn{margin-left:auto}

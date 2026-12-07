@@ -600,6 +600,7 @@ function scrollChat(){
 
 /* ----- barre d'écriture : texte, pièce jointe, message vocal ----- */
 function composerHTML(key){
+  if(S.shareFile&&!(S.pend&&S.pend.key===key)&&/^[stk]\d/.test(key)){ clearPend(); S.pend={...S.shareFile,key}; S.shareFile=null; }
   const draft=S.drafts[key]||"", pf=S.pend&&S.pend.key===key?S.pend:null, tpl=/^s\d/.test(key);
   return `<div class="chatbar" id="chatbar">${replyBarHTML(key)}
    ${pf?`<div class="attprev">${pf.kind==="image"?`<img src="${pf.url}" alt="">`:IC.doc}<span><b>${esc(pf.name)}</b><small>${kb(pf.blob.size)} · prêt à envoyer</small></span><button type="button" class="btn ghost small attpeek" id="c-peek" aria-label="Voir la pièce jointe avant l'envoi">👁 Voir</button><button type="button" class="cbtn sm" id="c-unatt" aria-label="Retirer la pièce jointe">✕</button></div>`:""}
@@ -661,6 +662,38 @@ async function previewPend(p){
     const w=window.open(u,"_blank"); if(!w){ const a=document.createElement("a"); a.href=u; a.target="_blank"; a.rel="noopener"; document.body.appendChild(a); a.click(); a.remove(); }
   }catch(e){ console.error(e); toast("Ce document n'a pas pu être ouvert."); }
 }
+
+/* ----- Partager un document depuis une autre app (menu Partager d'iOS → CMPL) ----- */
+async function shareTake(){
+  try{
+    if(!(IS_NATIVE&&SEC()&&S.me&&S.me.role!=="patient")) return;
+    const r=await SEC().takeShared(); if(!r||!r.data) return;
+    const bin=atob(r.data), u8=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) u8[i]=bin.charCodeAt(i);
+    const f=new File([u8], r.name||"document.pdf", {type:r.mime||"application/pdf"});
+    const p=await prepFile(f,null); S.shareFile=p; shareSheet();
+  }catch(e){ if(e&&e.message&&!/not implemented|UNIMPLEMENTED|not available/i.test(e.message)) toast(e.message); }
+}
+function shareSheet(){
+  const f=S.shareFile; if(!f) return; document.querySelector(".sharedlg")?.remove();
+  const v=document.createElement("div"); v.className="modal tmdlg sharedlg"; v.setAttribute("role","dialog"); v.setAttribute("aria-modal","true"); v.setAttribute("aria-label","Envoyer ce document");
+  v.innerHTML=`<div class="mbox"><h2>Envoyer ce document à…</h2>
+    <div class="attprev" style="margin:0 0 10px">${f.kind==="image"?`<img src="${f.url}" alt="">`:IC.doc}<span><b>${esc(f.name)}</b><small>${kb(f.blob.size)}</small></span><button type="button" class="btn ghost small attpeek" data-shpeek>👁 Voir</button></div>
+    <div class="shopts"><button type="button" class="btn" data-shgo="patient">👤 Un patient (nouveau message)</button>
+    <button type="button" class="btn ghost" data-shgo="inbox">📥 Une demande en cours</button>
+    <button type="button" class="btn ghost" data-shgo="messages">💬 Un collègue ou un groupe</button>
+    ${S.casesOk?`<button type="button" class="btn ghost" data-shgo="cases">🩺 Une discussion de cas</button>`:""}</div>
+    <p class="hint small" style="margin:8px 0 0">Le document sera joint à la conversation que vous ouvrirez. Rien n'est envoyé avant que vous appuyiez sur Envoyer.</p>
+    <div class="btnrow"><button type="button" class="btn ghost" data-shno>Annuler</button></div></div>`;
+  document.body.appendChild(v);
+  const close=()=>v.remove();
+  v.querySelector("[data-shno]").onclick=()=>{ close(); S.shareFile=null; render(); };
+  v.querySelector("[data-shpeek]").onclick=()=>previewPend(f);
+  v.querySelectorAll("[data-shgo]").forEach(b=>b.onclick=()=>{ const k=b.dataset.shgo; close();
+    if(k==="patient"){ const C=S.compose||(S.compose={patient:null,subject:SUBJECTS[0],body:"",files:[],reply:true,q:""}); C.files.push({...S.shareFile,key:"compose"}); S.shareFile=null; S.cscreen="compose"; }
+    else S.cscreen=k;
+    render(); scrollTo(0,0); });
+}
+document.addEventListener("visibilitychange",()=>{ if(!document.hidden) setTimeout(shareTake,400); });
 function clearPend(){ if(S.pend&&S.pend.url) URL.revokeObjectURL(S.pend.url); S.pend=null; }
 async function prepFile(f,key){
   const isPdf=f.type==="application/pdf"||/\.pdf$/i.test(f.name);
@@ -1366,7 +1399,7 @@ function capPlugin(name, methods){
 }
 const CAP = () => { if(CAP.c) return CAP.c; const c={};
   const pn=capPlugin("PushNotifications",["checkPermissions","requestPermissions","register","unregister","removeAllDeliveredNotifications"]);
-  const sec=capPlugin("CMPLSecure",["available","save","load","remove","setBadge","preview"]);
+  const sec=capPlugin("CMPLSecure",["available","save","load","remove","setBadge","preview","takeShared"]);
   const ap=capPlugin("App",["minimizeApp","exitApp"]);
   if(pn) c.PushNotifications=pn; if(sec) c.CMPLSecure=sec; if(ap) c.App=ap; return CAP.c=c; };
 const IS_ANDROID=/android/i.test(navigator.userAgent);
@@ -2248,7 +2281,7 @@ function patientReq(a){
    ===================================================================== */
 // Agenda Rosa des professionnels : chacun s'y connecte avec son propre compte Rosa
 const ROSA_PRO_URL="https://hp-calendar.rosa.be/";
-const APP_VERSION="20261207c";
+const APP_VERSION="20261207d";
 const versionHTML = () => `<p class="hint appver" translate="no">Version ${APP_VERSION}</p>`;
 const ROLE_LABEL={secretariat:"Secrétariat",provider:"Prestataire",admin:"Administrateur",gestion:"Administration",patient:"Patient"};
 const isDesk = () => S.me.role==="secretariat"||S.me.role==="admin";
@@ -4679,11 +4712,12 @@ function dashHoHTML(){
 function orgRt(){ if(!S.me||S.me.role==="patient") return; clearTimeout(orgRt.t); orgRt.t=setTimeout(async()=>{ try{ await loadOrg(); }catch(e){ return; } if(["dash","checklists","meetings","polls"].includes(S.cscreen)&&!isTyping()&&!$(".modal")) render(); },800); }
 function renderStaff(a){
   a.className="wrap wide staff";
+  if(!S._shareChecked){ S._shareChecked=true; setTimeout(shareTake,800); }
   if(S.cscreen==="binder"){ S.cscreen="directory"; S.dirTab="binder"; }  // le classeur fait partie de l'annuaire
   const sc=S.cscreen;
   const nav=staffNavHTML(sc);
-  let body="";
-  if(sc==="dash") body=dashHTML(); else if(sc==="pfile") body=pfileHTML(); else if(sc==="visits") body=visitsHTML(); else if(sc==="handovers") body=handoversHTML(); else if(sc==="rooms") body=roomsHTML(); else if(sc==="checklists") body=checklistsHTML(); else if(sc==="cases") body=casesHTML(); else if(sc==="meetings") body=meetingsHTML(); else if(sc==="pause") body=pauseHTML(); else if(sc==="polls") body=pollsHTML(); else if(sc==="directory") body=directoryHTML(); else if(sc==="stats"&&isAdmin()) body=statsHTML(); else if(sc==="journal"&&isAdmin()) body=journalHTML(); else if(sc==="compose") body=composeHTML(); else if(sc==="inventory") body=inventoryHTML(); else if(sc==="equip") body=equipHTML(); else if(sc==="tasks") body=tasksHTML(); else if(sc==="accounts") body=accountsHTML(); else if(sc==="news") body=newsAdminHTML(); else if(sc==="team") body=teamHTML(); else if(sc==="settings") body=settingsHTML(); else if(sc==="help") body=staffHelpHTML(); else if(sc==="leaves") body=leavesHTML(); else if(sc==="patients") body=patientsHTML(); else if(sc==="messages") body=teamHTML2(); else if(sc==="templates") body=templatesHTML(); else if(sc==="binder") body=binderHTML(); else if(sc==="desk") body=deskHTML(); else if(sc==="waitlist") body=waitlistHTML(); else if(sc==="fiches") body=fichesHTML(); else if(sc==="infos") body=infosHTML(); else if(sc==="feedback"&&isAdmin()) body=feedbackHTML(); else if(sc==="annonces"&&isAdmin()) body=annoncesHTML(); else if(sc==="hours"&&canOffice()) body=hoursHTML(); else if(sc==="cash"&&canOffice()) body=cashHTML(); else body=inboxHTML();
+  let body=S.shareFile?`<div class="sharebar">📎 <b>${esc(S.shareFile.name)}</b> sera joint à la prochaine conversation que vous ouvrez.<button type="button" class="linkbtn" id="sh-cancel">Annuler</button></div>`:"";
+  if(sc==="dash") body+=dashHTML(); else if(sc==="pfile") body+=pfileHTML(); else if(sc==="visits") body+=visitsHTML(); else if(sc==="handovers") body+=handoversHTML(); else if(sc==="rooms") body+=roomsHTML(); else if(sc==="checklists") body+=checklistsHTML(); else if(sc==="cases") body+=casesHTML(); else if(sc==="meetings") body+=meetingsHTML(); else if(sc==="pause") body+=pauseHTML(); else if(sc==="polls") body+=pollsHTML(); else if(sc==="directory") body+=directoryHTML(); else if(sc==="stats"&&isAdmin()) body+=statsHTML(); else if(sc==="journal"&&isAdmin()) body+=journalHTML(); else if(sc==="compose") body+=composeHTML(); else if(sc==="inventory") body+=inventoryHTML(); else if(sc==="equip") body+=equipHTML(); else if(sc==="tasks") body+=tasksHTML(); else if(sc==="accounts") body+=accountsHTML(); else if(sc==="news") body+=newsAdminHTML(); else if(sc==="team") body+=teamHTML(); else if(sc==="settings") body+=settingsHTML(); else if(sc==="help") body+=staffHelpHTML(); else if(sc==="leaves") body+=leavesHTML(); else if(sc==="patients") body+=patientsHTML(); else if(sc==="messages") body+=teamHTML2(); else if(sc==="templates") body+=templatesHTML(); else if(sc==="binder") body+=binderHTML(); else if(sc==="desk") body+=deskHTML(); else if(sc==="waitlist") body+=waitlistHTML(); else if(sc==="fiches") body+=fichesHTML(); else if(sc==="infos") body+=infosHTML(); else if(sc==="feedback"&&isAdmin()) body+=feedbackHTML(); else if(sc==="annonces"&&isAdmin()) body+=annoncesHTML(); else if(sc==="hours"&&canOffice()) body+=hoursHTML(); else if(sc==="cash"&&canOffice()) body+=cashHTML(); else body+=inboxHTML();
   document.body.classList.add("hasbar","sidenav"); document.body.classList.remove("ddopen");
   a.innerHTML=nav+(sc==="dash"?"":urgBannerHTML()+annBannerHTML())+(sc==="inbox"||sc==="messages"?bdayBannerHTML():"")+body;
   bindAnnBanner();
@@ -4701,6 +4735,7 @@ function renderStaff(a){
   $$("[data-dd]").forEach(b=>b.onclick=e=>{ e.stopPropagation(); openDD(b.dataset.dd); });
   const bk=$(".ddback"); if(bk) bk.onclick=closeDD;
   $$("[data-cs]").forEach(b=>b.onclick=()=>{ closeDD(); if(CREC&&b.dataset.cs!=="compose") composeRecStop(false); if("mtgo" in b.dataset) S.mtGroup=b.dataset.mtgo?+b.dataset.mtgo:null; S.cscreen=b.dataset.cs; render(); window.scrollTo(0,0); });
+  const shc=$("#sh-cancel"); if(shc) shc.onclick=()=>{ S.shareFile=null; render(); };
   if(sc==="dash") bindDash(); else if(sc==="pfile") bindPfile(); else if(sc==="visits") bindVisits(); else if(sc==="handovers") bindHandovers(); else if(sc==="rooms") bindRooms(); else if(sc==="checklists") bindChecklists(); else if(sc==="cases") bindCases(); else if(sc==="meetings") bindMeetings(); else if(sc==="pause") bindPause(); else if(sc==="polls") bindPolls(); else if(sc==="directory") bindDirectory(); else if(sc==="stats"&&isAdmin()) bindStats(); else if(sc==="journal"&&isAdmin()) bindJournal(); else if(sc==="compose") bindCompose(); else if(sc==="inventory") bindInventory(); else if(sc==="equip") bindEquip(); else if(sc==="tasks") bindTasks(); else if(sc==="accounts") bindAccounts(); else if(sc==="news") bindNewsAdmin(); else if(sc==="team") bindTeam(); else if(sc==="settings") bindSettings(); else if(sc==="help"||sc==="leaves") {} else if(sc==="patients") bindPatients(); else if(sc==="messages") bindTeam2(); else if(sc==="templates") bindTemplates(); else if(sc==="binder") bindBinder(); else if(sc==="desk") bindDesk(); else if(sc==="waitlist"){ if(S.waitlist) bindWaitlist(); } else if(sc==="fiches") bindFiches(); else if(sc==="infos") bindInfos(); else if(sc==="feedback"&&isAdmin()) bindFeedback(); else if(sc==="annonces"&&isAdmin()) bindAnnonces(); else if(sc==="hours"&&canOffice()) bindHours(); else if(sc==="cash"&&canOffice()) bindCash(); else bindInbox();
 }
 
