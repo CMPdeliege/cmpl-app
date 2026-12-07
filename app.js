@@ -663,10 +663,11 @@ async function previewPend(p){
   }catch(e){ console.error(e); toast("Ce document n'a pas pu être ouvert."); }
 }
 
-/* ----- Partager un document depuis une autre app (menu Partager d'iOS → CMPL) ----- */
+/* ----- Partager un document depuis une autre app (menu Partager d'iOS ou d'Android → CMPL) ----- */
 async function shareTake(){
   try{
-    if(!(IS_NATIVE&&SEC()&&S.me&&S.me.role!=="patient")) return;
+    if(!(IS_NATIVE&&SEC()&&S.me&&S.me.status==="active"&&!S.mfa)) return;
+    if(S.me.role==="patient"){ const r=await SEC().takeShared(); if(r&&r.data) toast("Pour envoyer un document au centre, faites une demande « Envoyer un document » et ajoutez-le."); return; }
     const r=await SEC().takeShared(); if(!r||!r.data) return;
     const bin=atob(r.data), u8=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) u8[i]=bin.charCodeAt(i);
     const f=new File([u8], r.name||"document.pdf", {type:r.mime||"application/pdf"});
@@ -1061,6 +1062,7 @@ async function refresh(){
   if(S.me.status==="active"){ await Promise.all([S.me.role==="patient"?loadPatient():loadStaff(), loadAnns().catch(e=>console.error(e)), S.me.role!=="patient"?loadOrg().catch(e=>{ console.error(e); S.orgOk=false; S.orgLoaded=true; }):null]); }
   render();
   if(S.me.status==="active") startRealtime();
+  if(IS_NATIVE&&S.me.status==="active"&&S.me.role==="patient"&&!S._shareChecked){ S._shareChecked=true; setTimeout(shareTake,800); }
   if(IS_NATIVE&&S.me.status==="active"&&!pushSynced){ pushSynced=true; nativePushInit().then(()=>{ if(nativePush!=="unsupported") render(); }); }
   else if(S.me.status==="active"&&!pushSynced&&pushState()==="granted"){ pushSynced=true; pushSubscribe().catch(()=>{ pushSynced=false; }); }
 }
@@ -2281,7 +2283,7 @@ function patientReq(a){
    ===================================================================== */
 // Agenda Rosa des professionnels : chacun s'y connecte avec son propre compte Rosa
 const ROSA_PRO_URL="https://hp-calendar.rosa.be/";
-const APP_VERSION="20261207d";
+const APP_VERSION="20261207e";
 const versionHTML = () => `<p class="hint appver" translate="no">Version ${APP_VERSION}</p>`;
 const ROLE_LABEL={secretariat:"Secrétariat",provider:"Prestataire",admin:"Administrateur",gestion:"Administration",patient:"Patient"};
 const isDesk = () => S.me.role==="secretariat"||S.me.role==="admin";
