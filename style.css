@@ -2346,3 +2346,11 @@ span.medit{font-style:italic}
 .eqacts{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .eqroom{margin:6px 0 0}
 .eqnone{color:var(--muted);font-size:14px;font-style:italic}
+/* Tableau anonyme des demandes en attente */
+.pendtab{width:100%;border-collapse:collapse;font-size:14px}
+.pendtab th{text-align:left;font-weight:600;color:var(--muted);font-size:12px;padding:4px 6px;border-bottom:1px solid var(--line)}
+.pendtab td{padding:7px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+.pendold{color:#b35c00;font-size:12px;margin-left:4px}
+.pendchips{display:flex;flex-wrap:wrap;gap:4px}
+.pchip{display:inline-block;padding:2px 8px;border-radius:999px;background:#e8f3ea;color:#1f5130;font-size:12px;font-weight:600}
+.pchip.old{background:#fdf0dc;color:#8a4b00}.pchip.late{background:#fbe1e1;color:#9b1c1c}

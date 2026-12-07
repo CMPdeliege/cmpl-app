@@ -2237,7 +2237,7 @@ function patientReq(a){
    ===================================================================== */
 // Agenda Rosa des professionnels : chacun s'y connecte avec son propre compte Rosa
 const ROSA_PRO_URL="https://hp-calendar.rosa.be/";
-const APP_VERSION="20261202b";
+const APP_VERSION="20261207a";
 const versionHTML = () => `<p class="hint appver" translate="no">Version ${APP_VERSION}</p>`;
 const ROLE_LABEL={secretariat:"Secrétariat",provider:"Prestataire",admin:"Administrateur",gestion:"Administration",patient:"Patient"};
 const isDesk = () => S.me.role==="secretariat"||S.me.role==="admin";
@@ -6306,6 +6306,7 @@ function teamHTML(){
   const provOpts=sel=>`<option value="">— prestataire —</option>`+S.providers.map(p=>`<option value="${p.id}" ${p.id===sel?"selected":""}>${esc(P.label(p))}</option>`).join("");
   const adm=isAdmin();
   return `<div class="chead"><div><h1>Équipe</h1><p>${adm?"Chaque membre de l'équipe crée d'abord son compte dans l'app (« Créer un compte »). Retrouvez-le ensuite ci-dessous et donnez-lui son rôle.":"Les membres de l'équipe du centre et leur rôle. Seul l'administrateur peut ajouter ou retirer quelqu'un."}</p></div></div>
+  ${adm?`<section class="card pendov" style="margin-bottom:12px" id="pendov"><h3>⏳ Demandes en attente par prestataire</h3><p class="hint" style="margin:0 0 8px">Anonyme : ni patient, ni type de demande. Seulement qui a des demandes à traiter et depuis quand.</p><div id="pendov-body"><p class="hint">Chargement…</p></div></section>`:""}
   ${adm&&S.guidedOk?`<section class="card gset" style="margin-bottom:12px"><h3>💬 Réponses guidées des patients <small class="tagtest">test</small></h3>
    <label class="chk2"><input type="checkbox" id="g-mode" ${S.guided?"checked":""}> Activer les réponses guidées</label>
    <p class="hint" style="margin:6px 0 0">Les patients remplissent leurs demandes uniquement avec des choix à cocher et ne peuvent plus écrire librement dans la conversation. L'équipe répond comme d'habitude : clôturer, ou cocher « Le patient peut répondre » pour l'autoriser à répondre à ce message. S'applique aux nouvelles demandes ; désactiver rend la messagerie libre comme avant.</p></section>`:""}
@@ -6316,7 +6317,23 @@ function teamHTML(){
   ${adm?`<p class="hint" style="margin-top:10px">Cochez « Administrateur » pour donner à un membre de l'équipe (secrétariat, prestataire, administration) les droits d'administrateur : valider les comptes des patients et des enfants, gérer l'équipe, recevoir les alertes de sécurité. La personne garde son rôle et tout son travail habituel. Vous ne pouvez pas modifier vos propres droits : demandez à un autre administrateur.</p>`:""}
   <template id="t-row"><div class="person" style="border-top:1px solid var(--line);padding-top:10px;margin-top:10px"><b class="t-name"></b><div class="pgrid"><label>Rôle<select class="t-role"><option value="secretariat">Secrétariat</option><option value="provider">Prestataire</option><option value="gestion">Administration (gestion du centre)</option><option value="admin">Prestataire et administrateur</option></select></label><label>Prestataire<select class="t-prov">${provOpts("")}</select></label></div><div class="btnrow"><button class="btn t-go">Enregistrer</button></div></div></template>`;
 }
+function fmtWait(ms){ const h=Math.floor(ms/36e5); if(h<1) return "< 1 h"; if(h<48) return h+" h"; return Math.floor(h/24)+" j"; }
+async function loadPendingOverview(){
+  const box=$("#pendov-body"); if(!box) return;
+  const {data,error}=await sb.rpc("admin_pending_overview");
+  if(error){ box.innerHTML=`<p class="hint">${/function|does not exist|schema cache/i.test(error.message||"")?"Cette vue nécessite la migration 098 dans Supabase.":"Impossible de charger le tableau : "+esc(frError(error))}</p>`; return; }
+  const rows=data||[]; if(!rows.length){ box.innerHTML=`<p class="eqok">✓ Aucune demande en attente dans le centre.</p>`; return; }
+  const g={}; rows.forEach(x=>{ (g[x.who]=g[x.who]||[]).push(x); });
+  const now=Date.now();
+  const order=Object.entries(g).sort((a,b)=>Math.min(...a[1].map(x=>+new Date(x.waiting_since)))-Math.min(...b[1].map(x=>+new Date(x.waiting_since))));
+  box.innerHTML=`<table class="pendtab"><thead><tr><th>Prestataire</th><th>En attente</th><th>Depuis</th></tr></thead><tbody>${order.map(([who,list])=>{
+    const old=list.filter(x=>now-new Date(x.waiting_since)>864e5).length;
+    return `<tr><td><b>${esc(who)}</b></td><td>${list.length}${old?` <span class="pendold">dont ${old} &gt; 24 h</span>`:""}</td><td class="pendchips">${list.map(x=>{ const ms=now-new Date(x.waiting_since); const cls=x.overdue?"late":ms>864e5?"old":"";
+      return `<span class="pchip ${cls}" title="${x.overdue?"Délai dépassé":"Dans les délais"}">${fmtWait(ms)}${x.overdue?" ⚠":""}</span>`; }).join("")}</td></tr>`; }).join("")}</tbody></table>
+    <p class="hint small" style="margin:8px 0 0">⚠ = délai de réponse dépassé. Le prestataire reçoit chaque matin un rappel automatique pour ses demandes de plus de 24 h.</p>`;
+}
 function bindTeam(){
+  if($("#pendov-body")) loadPendingOverview();
   const gm=$("#g-mode"); if(gm) gm.onchange=async()=>{ const on=gm.checked; gm.disabled=true;
     if(await run(()=>sb.rpc("set_app_setting",{p_key:"guided_patient",p_value:on}),on?"Réponses guidées activées pour les nouvelles demandes":"Réponses guidées désactivées : messagerie libre")){ S.guided=on; render(); }
     else { gm.checked=!on; gm.disabled=false; } };
