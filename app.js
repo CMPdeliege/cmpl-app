@@ -602,7 +602,7 @@ function scrollChat(){
 function composerHTML(key){
   const draft=S.drafts[key]||"", pf=S.pend&&S.pend.key===key?S.pend:null, tpl=/^s\d/.test(key);
   return `<div class="chatbar" id="chatbar">${replyBarHTML(key)}
-   ${pf?`<div class="attprev">${pf.kind==="image"?`<img src="${pf.url}" alt="">`:IC.doc}<span><b>${esc(pf.name)}</b><small>${kb(pf.blob.size)} · prêt à envoyer</small></span><button type="button" class="cbtn sm" id="c-unatt" aria-label="Retirer la pièce jointe">✕</button></div>`:""}
+   ${pf?`<div class="attprev">${pf.kind==="image"?`<img src="${pf.url}" alt="">`:IC.doc}<span><b>${esc(pf.name)}</b><small>${kb(pf.blob.size)} · prêt à envoyer</small></span><button type="button" class="btn ghost small attpeek" id="c-peek" aria-label="Voir la pièce jointe avant l'envoi">👁 Voir</button><button type="button" class="cbtn sm" id="c-unatt" aria-label="Retirer la pièce jointe">✕</button></div>`:""}
    <div class="cbrow" id="cbrow">
     <button type="button" class="cbtn" id="c-att" aria-label="Joindre une photo ou un PDF" title="Photo ou PDF">${IC.clip}</button>
     <button type="button" class="cbtn" id="c-scan" aria-label="Scanner un document" title="Scanner un document">${IC.scan}</button>
@@ -642,6 +642,7 @@ function bindComposer(key, send, onInput){
   file.onchange=async()=>{ const f=file.files[0]; file.value=""; if(!f) return;
     try{ clearPend(); S.pend=await prepFile(f,key); render(); $("#c-text")?.focus({preventScroll:true}); }catch(e){ toast(e.message); } };
   const un=$("#c-unatt"); if(un) un.onclick=()=>{ clearPend(); render(); };
+  const pk=$("#c-peek"); if(pk) pk.onclick=()=>previewPend(S.pend);
   const fi=$("#c-fiche"); if(fi) fi.onclick=()=>pickFiche(async p=>{ clearPend(); S.pend={...p,key}; render(); $("#c-text")?.focus({preventScroll:true}); });
   go.onclick=async()=>{
     if(go.dataset.mode==="mic") return startRec(key, send);
@@ -649,6 +650,16 @@ function bindComposer(key, send, onInput){
     const ok=await send(ta.value.trim(), pend); if(!ok&&document.body.contains(go)) go.disabled=false;
     else if(ok&&S.replyTo&&S.replyTo.key===key){ S.replyTo=null; $("#replybar")?.remove(); } };
   ta.onkeydown=e=>{ if(e.key==="Enter"&&!e.shiftKey&&matchMedia("(pointer:fine)").matches){ e.preventDefault(); if(go.dataset.mode==="send"&&!go.disabled) go.click(); } };
+}
+// Aperçu d'une pièce jointe avant l'envoi (photo : visionneuse ; PDF : lecteur du téléphone ou nouvel onglet)
+async function previewPend(p){
+  if(!p||!p.blob) return;
+  if(p.kind==="image") return openViewer(p.url||(p.url=URL.createObjectURL(p.blob)));
+  try{
+    if(IS_NATIVE&&SEC()) return await nativePreview(p.blob, p.name||"document.pdf");
+    const u=p.url||(p.url=URL.createObjectURL(p.blob));
+    const w=window.open(u,"_blank"); if(!w){ const a=document.createElement("a"); a.href=u; a.target="_blank"; a.rel="noopener"; document.body.appendChild(a); a.click(); a.remove(); }
+  }catch(e){ console.error(e); toast("Ce document n'a pas pu être ouvert."); }
 }
 function clearPend(){ if(S.pend&&S.pend.url) URL.revokeObjectURL(S.pend.url); S.pend=null; }
 async function prepFile(f,key){
@@ -2237,7 +2248,7 @@ function patientReq(a){
    ===================================================================== */
 // Agenda Rosa des professionnels : chacun s'y connecte avec son propre compte Rosa
 const ROSA_PRO_URL="https://hp-calendar.rosa.be/";
-const APP_VERSION="20261207b";
+const APP_VERSION="20261207c";
 const versionHTML = () => `<p class="hint appver" translate="no">Version ${APP_VERSION}</p>`;
 const ROLE_LABEL={secretariat:"Secrétariat",provider:"Prestataire",admin:"Administrateur",gestion:"Administration",patient:"Patient"};
 const isDesk = () => S.me.role==="secretariat"||S.me.role==="admin";
