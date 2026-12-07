@@ -2237,7 +2237,7 @@ function patientReq(a){
    ===================================================================== */
 // Agenda Rosa des professionnels : chacun s'y connecte avec son propre compte Rosa
 const ROSA_PRO_URL="https://hp-calendar.rosa.be/";
-const APP_VERSION="20261207a";
+const APP_VERSION="20261207b";
 const versionHTML = () => `<p class="hint appver" translate="no">Version ${APP_VERSION}</p>`;
 const ROLE_LABEL={secretariat:"Secrétariat",provider:"Prestataire",admin:"Administrateur",gestion:"Administration",patient:"Patient"};
 const isDesk = () => S.me.role==="secretariat"||S.me.role==="admin";
@@ -3558,6 +3558,7 @@ function dashHTML(){
       ${dashHoHTML()}
       ${card("📥","À traiter en priorité","inbox",R.slice(0,15).map(reqRow).join(""),empty("🎉","Plus rien en attente !","Bravo à toute l'équipe. Un petit café ? ☕"),
         (R.length>15?`<p class="dmore">+ ${R.length-15} autre${R.length-15>1?"s":""}</p>`:"")+(rx>=2?`<button type="button" class="drx" data-dgo="inbox">💊 <b>${rx} prescriptions simples</b> à accorder en série ›</button>`:""),"dgrow")}
+      ${isAdmin()?`<section class="card dcard pendov" id="pendov"><header><h3><span class="cic" aria-hidden="true">⏳</span>Demandes en attente par prestataire</h3></header><div class="dbody"><p class="hint" style="margin:0 0 6px">Anonyme : ni patient, ni type de demande.</p><div id="pendov-body"><p class="hint">Chargement…</p></div></div></section>`:""}
     </div>
     <div class="dcol">
       ${card("✅","Mes tâches","tasks",T.slice(0,12).map(taskRow).join(""),empty("✨","Liste vide !","Profitez-en pour souffler un peu."),"","dgrow")}
@@ -3782,6 +3783,7 @@ function bindPolls(){
 
 function bindDash(){
   bindKudos();
+  if($("#pendov-body")) loadPendingOverview();
   const go=k=>{ if(k==="exams"){ S.cscreen="tasks"; S.tview="todo"; S.tkind="exam"; } else if(k==="inbox"){ S.cscreen="inbox"; S.archive=false; S.itype="all"; S.iq=""; if(S.me.provider_id) S.scope="mine"; } else S.cscreen=k; render(); scrollTo(0,0); };
   $$("[data-dgo]").forEach(b=>b.onclick=()=>go(b.dataset.dgo));
   $$("[data-dreq]").forEach(b=>b.onclick=()=>{ const r=S.reqs.find(x=>x.id===+b.dataset.dreq); if(!r) return;
