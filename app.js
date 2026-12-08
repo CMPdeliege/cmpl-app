@@ -1386,7 +1386,85 @@ function updateBadges(n=badgeCount()){
     setFavicon(n); }
   try{ if(navigator.setAppBadge){ (n?navigator.setAppBadge(n):navigator.clearAppBadge()).catch(()=>{}); } }catch(e){}
   try{ const sec=CAP().CMPLSecure; if(IS_NATIVE&&sec) sec.setBadge({count:n}).catch(()=>{}); }catch(e){}
+  stripSync();
 }
+/* ---------- Bande flottante (ordinateur, Chrome / Edge) : ce qui est à traiter, par-dessus les autres programmes ----------
+   Utilise la fenêtre « Picture-in-Picture » de document : toujours au premier plan, déplaçable et redimensionnable.
+   Elle se ferme avec l'app (la fenêtre de l'app peut rester réduite). Rien n'est stocké : elle lit les données déjà chargées. */
+const STRIP={win:null,timer:0,hide:false};
+try{ STRIP.hide=localStorage.getItem("cmpl_strip_hide")==="1"; }catch(e){}
+const stripOK = () => "documentPictureInPicture" in window && !IS_NATIVE && !ON_PHONE;
+const STRIP_COL={rdvu:"#c62828",rdv:"#e07b00",prescription:"#1e63c6",rapport:"#2e7d32",question:"#7b3fb5",resultats:"#00838f",document:"#6d4c41",centre:"#a58953"};
+const STRIP_CSS=`*{box-sizing:border-box}html,body{margin:0;height:100%}body{font:13px/1.3 system-ui,-apple-system,"Segoe UI",sans-serif;background:#fbf8f2;color:#2a2620;display:flex;flex-direction:column;overflow:hidden}
+.sh{display:flex;align-items:center;gap:6px;padding:6px 8px;background:#2b3a4a;color:#fff;flex:none}.sh img{width:20px;height:20px;border-radius:4px}.sh b{flex:1;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sh button{background:rgba(255,255,255,.14);border:0;color:#fff;border-radius:6px;padding:3px 7px;font:inherit;font-size:12px;cursor:pointer}.sh button:hover{background:rgba(255,255,255,.26)}
+.cnt{display:flex;gap:4px;flex-wrap:wrap;padding:6px 8px 4px;flex:none}.cnt span{background:#efe8da;border-radius:99px;padding:2px 8px;font-size:12px;white-space:nowrap}.cnt span.hot{background:#c62828;color:#fff}.cnt span.ok{background:#e3f1e4;color:#2e7d32}
+.ls{overflow:auto;flex:1;padding:0 6px 6px}.gh{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:#8a7f6e;margin:8px 4px 3px}
+.it{display:flex;align-items:center;gap:7px;width:100%;text-align:left;background:#fff;border:1px solid #e8e0d0;border-left:4px solid var(--c,#a58953);border-radius:7px;padding:5px 7px;margin:0 0 4px;font:inherit;color:inherit;cursor:pointer}
+.it:hover{background:#f6f1e7}.it .n{flex:1;min-width:0}.it .n b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px}.it .n small{display:block;color:#7a705f;font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.it .w{font-size:11.5px;color:#7a705f;white-space:nowrap}.it .w.late{color:#c62828;font-weight:700}
+.hide .it .n b{filter:blur(5px)}.empty{padding:14px 8px;text-align:center;color:#6b6252}.empty b{display:block;font-size:15px;margin-bottom:4px;color:#2e7d32}
+.more{display:block;width:100%;background:none;border:0;color:#1e63c6;font:inherit;font-size:12px;padding:4px;cursor:pointer}
+@media (max-height:110px){.ls{display:none}.cnt{padding:5px 8px}}
+.hc{display:none;gap:4px}.hc span{background:rgba(255,255,255,.16);border-radius:99px;padding:1px 7px;font-size:12px;white-space:nowrap}.hc span.hot{background:#c62828}
+@media (max-height:70px){.cnt{display:none}.hc{display:flex}.sh{height:100%}}`;
+function stripData(){
+  if(!S.me||S.me.role==="patient"||S.me.status!=="active"||S.mfa) return null;
+  const now=Date.now();
+  const reqs=(S.reqs||[]).filter(r=>r.status!=="traite"&&awaitingStaff(r))
+    .sort((a,b)=>((isLate(b)||b.priority==="haute")-(isLate(a)||a.priority==="haute"))||(lastAt(a)-lastAt(b)));
+  const threads=(S.team2&&S.team2.threads||[]).map(t=>({t,n:tUnread(t)})).filter(x=>x.n>0);
+  const cases=S.casesOk?(S.cases||[]).filter(c=>!c.closed_at&&caseUnreadOne(c)):[];
+  return {now,reqs,threads,cases,late:reqs.filter(r=>isLate(r)||r.priority==="haute").length};
+}
+function stripHTML(){
+  const D=stripData();
+  if(!D) return `<div class="sh"><img src="logo.png" alt=""><b>CMPL</b><button data-go="app">Ouvrir</button></div><div class="empty">Vous n'êtes plus connecté.<br>Ouvrez l'app pour vous reconnecter.</div>`;
+  const nT=D.threads.reduce((a,x)=>a+x.n,0), total=D.reqs.length+nT+D.cases.length;
+  const MAX=12;
+  const req=r=>{ const [k,label]=reasonKind(r), late=isLate(r), w=D.now-lastAt(r);
+    return `<button class="it" style="--c:${STRIP_COL[k]||"#a58953"}" data-req="${r.id}"><span class="n"><b>${esc(reqName(r))}</b><small>${esc(label)}</small></span><span class="w${late?" late":""}">${late?"En retard":fmtWait(w)}</span></button>`; };
+  let ls="";
+  if(D.reqs.length) ls+=`<p class="gh">Demandes</p>${D.reqs.slice(0,MAX).map(req).join("")}${D.reqs.length>MAX?`<button class="more" data-go="inbox">+ ${D.reqs.length-MAX} autres demandes ›</button>`:""}`;
+  if(D.threads.length) ls+=`<p class="gh">Messages</p>${D.threads.map(x=>`<button class="it" style="--c:#2b3a4a" data-thread="${x.t.id}"><span class="n"><b>${esc(tTitle(x.t))}</b><small>${x.n} nouveau${x.n>1?"x":""} message${x.n>1?"s":""}</small></span></button>`).join("")}`;
+  if(D.cases.length) ls+=`<p class="gh">Discussions de cas</p>${D.cases.map(c=>`<button class="it" style="--c:#7b3fb5" data-case="${c.id}"><span class="n"><b>${esc(c.title||"Discussion")}</b><small>Nouveau message</small></span></button>`).join("")}`;
+  const chips=total?[D.reqs.length?`<span${D.late?' class="hot"':""}>📥 ${D.reqs.length}${D.late?` · ${D.late} 🔴`:""}</span>`:"",nT?`<span>💬 ${nT}</span>`:"",D.cases.length?`<span>🩺 ${D.cases.length}</span>`:""].join(""):`<span class="ok">✓ Rien à traiter</span>`;
+  return `<div class="sh"><img src="logo.png" alt=""><b>${total?total+" à traiter":"CMPL"}</b><span class="hc">${total?chips.replace(/ class="ok"/,""):""}</span><button data-hide title="Flouter les noms (patient devant l'écran)">${STRIP.hide?"👁 Afficher":"🙈 Masquer"}</button><button data-go="app" title="Ouvrir l'app">↗</button></div>
+    <div class="cnt">${chips}</div><div class="ls">${ls||`<div class="empty"><b>Tout est traité 🎉</b>Les nouvelles demandes apparaîtront ici.</div>`}</div>`;
+}
+function stripGo(fn){
+  lastAct=Date.now(); markActive();
+  try{ fn(); }catch(e){ console.error(e); }
+  try{ window.focus(); }catch(e){}
+}
+function stripRender(){
+  const w=STRIP.win; if(!w||w.closed) return;
+  const d=w.document; d.body.className=STRIP.hide?"hide":""; d.body.innerHTML=stripHTML();
+  const q=s=>d.querySelectorAll(s);
+  q("[data-hide]").forEach(b=>b.onclick=()=>{ STRIP.hide=!STRIP.hide; try{ localStorage.setItem("cmpl_strip_hide",STRIP.hide?"1":"0"); }catch(e){} stripRender(); });
+  q("[data-go]").forEach(b=>b.onclick=()=>stripGo(()=>{ if(b.dataset.go==="inbox"&&S.me){ S.cscreen="inbox"; S.archive=false; S.scope="all"; S.iq=""; S.itype="all"; render(); } }));
+  q("[data-req]").forEach(b=>b.onclick=()=>stripGo(()=>{ const id=+b.dataset.req; clearPend(); S.cscreen="inbox"; S.archive=false; S.scope="all"; S.iq=""; S.itype="all"; S.short=false; S.sel=id; render(); scrollTo(0,0); }));
+  q("[data-thread]").forEach(b=>b.onclick=()=>stripGo(()=>{ const id=+b.dataset.thread; S.cscreen="messages"; render(); const x=document.querySelector(`[data-thread="${id}"]`); if(x) x.click(); }));
+  q("[data-case]").forEach(b=>b.onclick=()=>stripGo(()=>{ const id=b.dataset.case; S.cscreen="cases"; render(); const x=document.querySelector(`[data-caseopen="${id}"]`); if(x) x.click(); }));
+}
+function stripSync(){ if(!STRIP.win) return; clearTimeout(STRIP.timer); STRIP.timer=setTimeout(stripRender,150); }
+async function stripOpen(){
+  if(!stripOK()){ toast("La bande flottante fonctionne dans Google Chrome ou Microsoft Edge sur ordinateur."); return; }
+  if(STRIP.win&&!STRIP.win.closed){ try{ STRIP.win.focus(); }catch(e){} return; }
+  try{
+    const w=await documentPictureInPicture.requestWindow({width:300,height:340});
+    STRIP.win=w; const d=w.document;
+    d.title="CMPL – à traiter"; d.documentElement.lang="fr";
+    const st=d.createElement("style"); st.textContent=STRIP_CSS; d.head.appendChild(st);
+    const base=d.createElement("base"); base.href=location.href; d.head.prepend(base);
+    w.addEventListener("pagehide",()=>{ STRIP.win=null; if(S.me) render(); });
+    ["pointerdown","keydown"].forEach(ev=>w.addEventListener(ev,()=>{ lastAct=Date.now(); },{passive:true}));
+    stripRender(); render();
+  }catch(e){ console.error(e); toast("La bande flottante n'a pas pu s'ouvrir."); }
+}
+function stripClose(){ try{ if(STRIP.win) STRIP.win.close(); }catch(e){} STRIP.win=null; }
+setInterval(()=>{ if(STRIP.win) stripRender(); },60000);   // temps d'attente à jour
+
 // ---------- Notifications push (téléphone et ordinateur, même app fermée) ----------
 const IS_IOS=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
 // Dans l'app iPhone / Android (App Store, Google Play) : notifications natives et Face ID
@@ -1645,7 +1723,7 @@ function renderBlocked(a){
   <div class="closed"><b>Compte non validé</b><span>Ce compte n'a pas pu être validé. Contactez le secrétariat au 02 781 18 75.</span></div>`;
   $("#logout").onclick=logout;
 }
-async function logout(reason){ if(typeof reason!=="string") await pushForget(); stopRealtime(); await sb.auth.signOut(); updateBadges(0); const keep=savedLang(); if(keep&&keep!==L) applyLang(keep); S.session=null; S.me=null; S.mfa=null; S.trustList=null; S.scope=null; S.iq=""; S.itype="all"; S.screen="home"; S.cscreen=matchMedia("(min-width:900px)").matches?"dash":"inbox"; try{ localStorage.removeItem("cmpl_last_active"); }catch(e){} render(); if(typeof reason==="string") toast(reason); }
+async function logout(reason){ if(typeof reason!=="string") await pushForget(); if(typeof reason!=="string") stripClose(); stopRealtime(); await sb.auth.signOut(); updateBadges(0); const keep=savedLang(); if(keep&&keep!==L) applyLang(keep); S.session=null; S.me=null; S.mfa=null; S.trustList=null; S.scope=null; S.iq=""; S.itype="all"; S.screen="home"; S.cscreen=matchMedia("(min-width:900px)").matches?"dash":"inbox"; try{ localStorage.removeItem("cmpl_last_active"); }catch(e){} render(); if(typeof reason==="string") toast(reason); }
 
 /* =====================================================================
    PATIENT
@@ -2283,7 +2361,7 @@ function patientReq(a){
    ===================================================================== */
 // Agenda Rosa des professionnels : chacun s'y connecte avec son propre compte Rosa
 const ROSA_PRO_URL="https://hp-calendar.rosa.be/";
-const APP_VERSION="20261207e";
+const APP_VERSION="20261208a";
 const versionHTML = () => `<p class="hint appver" translate="no">Version ${APP_VERSION}</p>`;
 const ROLE_LABEL={secretariat:"Secrétariat",provider:"Prestataire",admin:"Administrateur",gestion:"Administration",patient:"Patient"};
 const isDesk = () => S.me.role==="secretariat"||S.me.role==="admin";
@@ -6956,7 +7034,7 @@ function staffNavHTML(sc){
     <div class="sshead">${BRAND}</div>
     <div class="ssrow"><button type="button" class="ssearch" data-search>${SI.search}<span>Rechercher</span><kbd>${/Mac/.test(navigator.platform)?"⌘":"Ctrl"} K</kbd></button><button type="button" class="svoice" data-voice aria-label="Commande vocale" title="Commande vocale">${IC.mic}</button></div>
     <nav class="sgroups">${G.map(g=>`<p class="sgh">${g.h}</p>${g.it.map(item).join("")}`).join("")}</nav>
-    <div class="sfoot">${rosaBtn("sitem srosa2")}${availBtnHTML()}
+    <div class="sfoot">${rosaBtn("sitem srosa2")}${stripOK()?`<button type="button" class="sitem srosa2" data-strip aria-pressed="${!!STRIP.win}">${SI.inbox}<span>${STRIP.win?"Fermer la bande flottante":"Bande flottante"}</span></button>`:""}${availBtnHTML()}
      <button type="button" class="sme" data-dd="dd-me" aria-current="${ME_SCREENS.includes(sc)?"page":"false"}" aria-haspopup="true">${av}<span><b>${who}</b><small>${ROLE_LABEL[S.me.role]}</small></span></button></div>
    </aside>
    <header class="top stop"><button type="button" class="brandbtn" data-cs="dash" aria-label="Tableau de bord" aria-current="${sc==="dash"?"page":"false"}">${BRAND}</button><div class="sact">
@@ -7349,7 +7427,8 @@ function openSearch(){
 }
 document.addEventListener("keydown",e=>{ if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"&&S.me&&S.me.status==="active"){ e.preventDefault(); openSearch(); } });
 document.addEventListener("click",e=>{ if(e.target.closest("[data-cs-help]")){ S.screen="help"; render(); scrollTo(0,0); return; } const b=e.target.closest("[data-search]"); if(b){ e.preventDefault(); openSearch(); return; } const vb=e.target.closest("[data-voice]"); if(vb&&S.me&&S.me.role!=="patient"){ e.preventDefault(); openVoice(); return; }
-  const r=e.target.closest("[data-rosa]"); if(r){ e.preventDefault(); openRosa(); } });
+  const r=e.target.closest("[data-rosa]"); if(r){ e.preventDefault(); openRosa(); return; }
+  if(e.target.closest("[data-strip]")){ e.preventDefault(); if(STRIP.win&&!STRIP.win.closed){ stripClose(); render(); } else stripOpen(); } });
 
 /* ---------- dessins de profil ---------- */
 const AVD_TONES={clair:["#f3d5c0","#e5bba0"],mat:["#d9a67e","#c38d65"],fonce:["#8e5b3e","#774a31"]};
