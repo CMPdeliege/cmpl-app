@@ -1475,13 +1475,30 @@ function laboHTML(){
   if(S.lab.ok===null) return head+`<p class="hint">Chargement…</p>`;
   if(S.lab.ok===false) return head+`<div class="empty">Cette fonction nécessite la migration 103 dans Supabase.</div>`;
   const R=S.lab.round;
-  if(!labOpen()) return head+`<div class="labstart"><button type="button" class="btn big" id="lab-go">🧪 Le laboratoire est là — prévenir les médecins</button>
-    ${R?`<p class="hint">Dernier passage : ${fmt(R.started_at)}${R.closed_at?` · terminé ${fmt(R.closed_at)}`:""}</p>`:""}</div>${R?laboListHTML(false):""}`;
+  if(!labOpen()) return head+laboPickHTML()+`${R?`<p class="hint">Dernier passage : ${fmt(R.started_at)}${R.closed_at?` · terminé ${fmt(R.closed_at)}`:""}</p>`:""}${R?laboListHTML(false):""}`;
   const s=labSummary();
   return head+`<div class="labsum"><span class="lchip yes">✅ ${s.oui} arrive${s.oui>1?"nt":""}</span><span class="lchip no">❌ ${s.non} sans prélèvement</span><span class="lchip wait">⏳ ${s.wait} en attente</span>${s.away?`<span class="lchip">🌴 ${s.away} absent${s.away>1?"s":""}</span>`:""}</div>
     <p class="hint">Passage lancé ${fmt(R.started_at)}${R.started_by?` par ${esc(staffName(R.started_by))}`:""}.</p>
     ${laboListHTML(true)}
     <div class="btnrow"><button type="button" class="btn" id="lab-end">Terminer le passage</button><button type="button" class="btn ghost" id="lab-again">Relancer la notification</button></div>`;
+}
+// choix des médecins à prévenir (généralistes cochés d'office, absents décochés)
+S.labPick=null;
+async function loadLabCandidates(){
+  const {data,error}=await sb.rpc("lab_candidates");
+  if(error){ S.labCand=null; S.labCandErr=true; return; }
+  S.labCandErr=false; S.labCand=data||[];
+  S.labPick=new Set(S.labCand.filter(c=>c.gp&&!c.away).map(c=>c.user_id));
+}
+function laboPickHTML(){
+  if(S.labCandErr) return `<div class="labstart"><button type="button" class="btn big" id="lab-go">🧪 Le laboratoire est là — prévenir les médecins généralistes</button><p class="hint">Le choix des médecins nécessite la migration 104 dans Supabase.</p></div>`;
+  if(!S.labCand) return `<p class="hint">Chargement des médecins…</p>`;
+  const P=S.labPick||new Set(), gp=S.labCand.filter(c=>c.gp), oth=S.labCand.filter(c=>!c.gp);
+  const row=c=>`<label class="labpick${c.away?" away":""}"><input type="checkbox" data-lpick="${c.user_id}"${P.has(c.user_id)?" checked":""}><b>${esc(c.name)}</b>${c.away?`<small>🌴 absent aujourd'hui</small>`:""}</label>`;
+  return `<div class="labstart"><h2 class="labh">Médecins à prévenir</h2>
+    <div class="labpicks">${gp.map(row).join("")||`<p class="hint">Aucun médecin généraliste actif.</p>`}</div>
+    ${oth.length?`<details class="laboth"${oth.some(c=>P.has(c.user_id))?" open":""}><summary>Autres médecins du centre (${oth.length})</summary><div class="labpicks">${oth.map(row).join("")}</div></details>`:""}
+    <button type="button" class="btn big" id="lab-go"${P.size?"":" disabled"}>🧪 Le laboratoire est là — prévenir ${P.size} médecin${P.size>1?"s":""}</button></div>`;
 }
 function laboListHTML(live){
   const order=a=>a.answer==="oui"?0:!a.answer&&!a.away?1:a.answer==="non"?2:3;
@@ -1491,9 +1508,11 @@ function laboListHTML(live){
     return `<div class="labrow ${st[0]}"><b>${esc(staffName(a.user_id))}</b><span>${st[1]}</span><small>${a.answered_at?new Date(a.answered_at).toLocaleTimeString("fr-BE",{hour:"2-digit",minute:"2-digit"}):""}</small></div>`; }).join("")}</div>`;
 }
 function bindLabo(){
-  const go=$("#lab-go"); if(go) go.onclick=async()=>{ go.disabled=true; const {error}=await sb.rpc("lab_round_start"); if(error){ toast(error.message||"Échec"); go.disabled=false; return; } toast("🧪 Les médecins sont prévenus."); labPrev=[]; await loadLab(); labPrev=S.lab.answers.map(x=>({...x})); render(); };
-  const end=$("#lab-end"); if(end) end.onclick=async()=>{ end.disabled=true; await sb.rpc("lab_round_close",{p_round:S.lab.round.id}); await loadLab(); render(); };
-  const ag=$("#lab-again"); if(ag) ag.onclick=()=>tMsgDialog("Relancer la notification ?","<p>Les médecins qui n'ont pas encore répondu sont prévenus à nouveau. Les réponses déjà reçues repartent à zéro.</p>","Relancer","",async()=>{ const {error}=await sb.rpc("lab_round_start"); if(error) toast(error.message||"Échec"); else toast("🧪 Notification renvoyée."); labPrev=[]; await loadLab(); labPrev=S.lab.answers.map(x=>({...x})); render(); });
+  if(!labOpen()&&!S.labCand&&!S.labCandErr&&!S.labCandLoading){ S.labCandLoading=true; loadLabCandidates().then(()=>{ S.labCandLoading=false; if(S.cscreen==="labo") render(); }); }
+  document.querySelectorAll("[data-lpick]").forEach(c=>c.onchange=()=>{ const P=S.labPick||(S.labPick=new Set()); c.checked?P.add(c.dataset.lpick):P.delete(c.dataset.lpick); const d=document.querySelector("details.laboth"); const keep=d&&d.open; render(); const d2=document.querySelector("details.laboth"); if(d2&&keep) d2.open=true; });
+  const go=$("#lab-go"); if(go) go.onclick=async()=>{ go.disabled=true; const args=S.labCandErr||!S.labPick?{}:{p_users:[...S.labPick]}; const {error}=await sb.rpc("lab_round_start",args); if(error){ toast(error.message||"Échec"); go.disabled=false; return; } toast("🧪 Les médecins sont prévenus."); labPrev=[]; await loadLab(); labPrev=S.lab.answers.map(x=>({...x})); render(); };
+  const end=$("#lab-end"); if(end) end.onclick=async()=>{ end.disabled=true; await sb.rpc("lab_round_close",{p_round:S.lab.round.id}); S.labCand=null; S.labCandErr=false; await loadLab(); render(); };
+  const ag=$("#lab-again"); if(ag) ag.onclick=()=>tMsgDialog("Relancer la notification ?","<p>Les médecins qui n'ont pas encore répondu sont prévenus à nouveau. Les réponses déjà reçues repartent à zéro.</p>","Relancer","",async()=>{ const ids=S.lab.answers.filter(a=>!a.away).map(a=>a.user_id); const {error}=await sb.rpc("lab_round_start",ids.length&&!S.labCandErr?{p_users:ids}:{}); if(error) toast(error.message||"Échec"); else toast("🧪 Notification renvoyée."); labPrev=[]; await loadLab(); labPrev=S.lab.answers.map(x=>({...x})); render(); });
 }
 
 /* ---------- Bande flottante (ordinateur, Chrome / Edge) : ce qui est à traiter, par-dessus les autres programmes ----------
@@ -2472,7 +2491,7 @@ function patientReq(a){
    ===================================================================== */
 // Agenda Rosa des professionnels : chacun s'y connecte avec son propre compte Rosa
 const ROSA_PRO_URL="https://hp-calendar.rosa.be/";
-const APP_VERSION="20261209d";
+const APP_VERSION="20261209e";
 const versionHTML = () => `<p class="hint appver" translate="no">Version ${APP_VERSION}</p>`;
 const ROLE_LABEL={secretariat:"Secrétariat",provider:"Prestataire",admin:"Administrateur",gestion:"Administration",patient:"Patient"};
 const isDesk = () => S.me.role==="secretariat"||S.me.role==="admin";

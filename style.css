@@ -2387,3 +2387,10 @@ span.medit{font-style:italic}
 .labrow{display:grid;grid-template-columns:1fr auto auto;gap:12px;align-items:center;background:#fff;border:1px solid #e8e0d0;border-left:5px solid #ccc;border-radius:10px;padding:10px 14px}
 .labrow.yes{border-left-color:#2e7d32;background:#f3faf3}.labrow.no{border-left-color:#9e9e9e}.labrow.wait{border-left-color:#e0a000}.labrow.away{border-left-color:#bbb;opacity:.7}
 .labrow small{color:#7a705f;min-width:40px;text-align:right}
+
+.labh{font-size:16px;margin:0 0 8px}
+.labpicks{display:grid;gap:6px;max-width:640px;margin:0 0 12px}
+.labpick{display:flex;align-items:center;gap:10px;background:#fff;border:1px solid #e8e0d0;border-radius:10px;padding:9px 12px;cursor:pointer}
+.labpick input{width:18px;height:18px;accent-color:#2e7d32}
+.labpick small{margin-left:auto;color:#7a705f}.labpick.away{opacity:.75}
+.laboth{margin:0 0 14px;max-width:640px}.laboth summary{cursor:pointer;color:var(--accent);margin-bottom:8px}
