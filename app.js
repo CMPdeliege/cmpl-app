@@ -1060,6 +1060,7 @@ async function loadStaff(){
   const kidIds=[...new Set([...S.reqs.map(r=>r.child_id),...(S.tasks||[]).map(t=>t.child_id)].filter(Boolean))].filter(id=>!S.children[id]);
   if(kidIds.length){ const {data}=await sb.from("children").select("id,first_name,last_name,birth_date,status,created_by").in("id",kidIds); for(const c of data||[]) S.children[c.id]=c; }
   await loadGuardians(Object.keys(S.children||{}));
+  await loadLab(); labPrev=S.lab.answers.map(x=>({...x})); setTimeout(labPopCheck,500);
   const more=[...new Set([...(S.pendingKids||[]).map(c=>c.created_by),...(S.tasks||[]).map(t=>t.patient_id)].filter(Boolean))].filter(id=>!S.profiles[id]);
   if(more.length){ const {data}=await sb.from("profiles").select("id,first_name,last_name,birth_date,phone").in("id",more); for(const p of data||[]) S.profiles[p.id]=p; }
   await Promise.all([loadProviderAvatars(), loadAvatars([S.me.id, ...ids, ...S.team.map(t=>t.id)])]);
@@ -1412,6 +1413,89 @@ function updateBadges(n=badgeCount()){
   try{ const sec=CAP().CMPLSecure; if(IS_NATIVE&&sec) sec.setBadge({count:n}).catch(()=>{}); }catch(e){}
   stripSync();
 }
+/* ---------- Prélèvements : passage du laboratoire (migration 103) ----------
+   L'accueil lance un passage ; chaque médecin généraliste répond « Oui, j'arrive » ou « Non » dans une fenêtre ;
+   les réponses s'affichent en direct chez l'accueil. Aucune donnée de patient. */
+S.lab={ok:null,round:null,answers:[]};
+const canLab = () => ["secretariat","gestion","admin"].includes(S.me?.role);
+async function loadLab(){
+  if(!S.me||S.me.role==="patient") return;
+  try{
+    const since=new Date(Date.now()-3*36e5).toISOString();
+    const {data:r,error}=await sb.from("lab_rounds").select("*").gte("started_at",since).order("started_at",{ascending:false}).limit(1);
+    if(error) throw error; S.lab.ok=true;
+    const round=(r||[])[0]||null; S.lab.round=round;
+    if(round){ const {data:a}=await sb.from("lab_round_answers").select("*").eq("round_id",round.id); S.lab.answers=a||[]; } else S.lab.answers=[];
+  }catch(e){ S.lab.ok=false; }
+}
+const labOpen = () => !!(S.lab.round&&!S.lab.round.closed_at);
+const labMine = () => labOpen()?S.lab.answers.find(a=>a.user_id===S.me.id&&!a.away):null;
+const labPending = () => { const m=labMine(); return !!(m&&!m.answer); };
+let labTimer=0, labPrev=null;
+function labRt(){ clearTimeout(labTimer); labTimer=setTimeout(async()=>{
+  const before=labPrev; await loadLab(); const now=S.lab.answers;
+  // accueil : annonce de chaque nouvelle réponse
+  if(before&&S.lab.round&&(S.me.role!=="admin"||S.lab.round.started_by===S.me.id)&&canLab()){
+    for(const a of now){ const b=before.find(x=>x.user_id===a.user_id&&x.round_id===a.round_id);
+      if(a.answer&&(!b||!b.answer)) toast(`🧪 ${staffName(a.user_id)} : ${a.answer==="oui"?"j'arrive avec des prélèvements":"pas de prélèvement"}`); } }
+  labPrev=now.map(x=>({...x}));
+  render(); labPopCheck(); stripSync(); },300); }
+function labSummary(){ const A=S.lab.answers, n=k=>A.filter(k).length;
+  return {oui:n(a=>a.answer==="oui"),non:n(a=>a.answer==="non"),wait:n(a=>!a.answer&&!a.away),away:n(a=>a.away)}; }
+async function labAnswer(ans,btn){
+  if(btn) btn.disabled=true;
+  const {error}=await sb.rpc("lab_round_answer",{p_round:S.lab.round.id,p_answer:ans});
+  if(error){ toast(error.message||"La réponse n'a pas pu être envoyée."); if(btn) btn.disabled=false; await loadLab(); labPopCheck(); return; }
+  toast(ans==="oui"?"🧪 L'accueil sait que vous arrivez.":"🧪 Réponse envoyée : pas de prélèvement.");
+  await loadLab(); labPopClose(); render(); stripSync();
+}
+// fenêtre pour le médecin
+const labHidden=new Set();
+function labPopClose(){ const d=document.getElementById("labpop"); if(d) d.remove(); }
+function labPopCheck(){
+  if(!labPending()||labHidden.has(S.lab.round.id)){ labPopClose(); return; }
+  if(document.getElementById("labpop")) return;
+  const d=document.createElement("div"); d.id="labpop"; d.className="labpop"; d.setAttribute("role","alertdialog"); d.setAttribute("aria-modal","true"); d.setAttribute("aria-labelledby","labpop-t");
+  d.innerHTML=`<div class="labbox"><div class="labic">🧪</div><h2 id="labpop-t">Le laboratoire est là</h2><p>Avez-vous des prélèvements à déposer à l'accueil ?</p>
+    <div class="labbtns"><button type="button" class="btn labyes" data-lab="oui">Oui, j'arrive</button><button type="button" class="btn ghost labno" data-lab="non">Non, pas de prélèvement</button></div>
+    <button type="button" class="linkbtn labhide">Répondre plus tard</button></div>`;
+  document.body.appendChild(d);
+  d.querySelectorAll("[data-lab]").forEach(b=>b.onclick=()=>labAnswer(b.dataset.lab,b));
+  d.querySelector(".labhide").onclick=()=>{ labHidden.add(S.lab.round.id); labPopClose(); render(); };
+  try{ navigator.vibrate&&navigator.vibrate([200,100,200]); }catch(e){}
+  try{ const C=window.AudioContext||window.webkitAudioContext; if(C){ const c=new C(), o=c.createOscillator(), g=c.createGain(); o.frequency.value=880; g.gain.value=0.08; o.connect(g); g.connect(c.destination); o.start(); setTimeout(()=>{ o.frequency.value=660; },180); setTimeout(()=>{ o.stop(); c.close(); },400); } }catch(e){}
+  setTimeout(()=>{ const b=d.querySelector(".labyes"); if(b) b.focus(); },50);
+}
+// bandeau (médecin qui a choisi « plus tard »)
+function labBarHTML(){ if(!labPending()) return "";
+  return `<div class="labbar">🧪 <b>Le laboratoire est là</b> : avez-vous des prélèvements ?<span class="labbtns"><button type="button" class="btn labyes" data-labbar="oui">Oui, j'arrive</button><button type="button" class="btn ghost" data-labbar="non">Non</button></span></div>`; }
+// écran de l'accueil
+function laboHTML(){
+  const head=`<div class="chead"><div><h1>🧪 Prélèvements</h1><p>Quand le laboratoire passe, prévenez les médecins généralistes en un clic. Chacun répond « J'arrive » ou « Pas de prélèvement » ; les réponses s'affichent ici en direct.</p></div></div>`;
+  if(S.lab.ok===null) return head+`<p class="hint">Chargement…</p>`;
+  if(S.lab.ok===false) return head+`<div class="empty">Cette fonction nécessite la migration 103 dans Supabase.</div>`;
+  const R=S.lab.round;
+  if(!labOpen()) return head+`<div class="labstart"><button type="button" class="btn big" id="lab-go">🧪 Le laboratoire est là — prévenir les médecins</button>
+    ${R?`<p class="hint">Dernier passage : ${fmt(R.started_at)}${R.closed_at?` · terminé ${fmt(R.closed_at)}`:""}</p>`:""}</div>${R?laboListHTML(false):""}`;
+  const s=labSummary();
+  return head+`<div class="labsum"><span class="lchip yes">✅ ${s.oui} arrive${s.oui>1?"nt":""}</span><span class="lchip no">❌ ${s.non} sans prélèvement</span><span class="lchip wait">⏳ ${s.wait} en attente</span>${s.away?`<span class="lchip">🌴 ${s.away} absent${s.away>1?"s":""}</span>`:""}</div>
+    <p class="hint">Passage lancé ${fmt(R.started_at)}${R.started_by?` par ${esc(staffName(R.started_by))}`:""}.</p>
+    ${laboListHTML(true)}
+    <div class="btnrow"><button type="button" class="btn" id="lab-end">Terminer le passage</button><button type="button" class="btn ghost" id="lab-again">Relancer la notification</button></div>`;
+}
+function laboListHTML(live){
+  const order=a=>a.answer==="oui"?0:!a.answer&&!a.away?1:a.answer==="non"?2:3;
+  const rows=[...S.lab.answers].sort((a,b)=>order(a)-order(b)||staffName(a.user_id).localeCompare(staffName(b.user_id)));
+  if(!rows.length) return `<div class="empty">Aucun médecin généraliste actif trouvé.</div>`;
+  return `<div class="lablist">${rows.map(a=>{ const st=a.away?["away","🌴 Absent aujourd'hui"]:a.answer==="oui"?["yes","✅ J'arrive avec des prélèvements"]:a.answer==="non"?["no","❌ Pas de prélèvement"]:[live?"wait":"none",live?"⏳ En attente de réponse…":"— Pas de réponse"];
+    return `<div class="labrow ${st[0]}"><b>${esc(staffName(a.user_id))}</b><span>${st[1]}</span><small>${a.answered_at?new Date(a.answered_at).toLocaleTimeString("fr-BE",{hour:"2-digit",minute:"2-digit"}):""}</small></div>`; }).join("")}</div>`;
+}
+function bindLabo(){
+  const go=$("#lab-go"); if(go) go.onclick=async()=>{ go.disabled=true; const {error}=await sb.rpc("lab_round_start"); if(error){ toast(error.message||"Échec"); go.disabled=false; return; } toast("🧪 Les médecins sont prévenus."); labPrev=[]; await loadLab(); labPrev=S.lab.answers.map(x=>({...x})); render(); };
+  const end=$("#lab-end"); if(end) end.onclick=async()=>{ end.disabled=true; await sb.rpc("lab_round_close",{p_round:S.lab.round.id}); await loadLab(); render(); };
+  const ag=$("#lab-again"); if(ag) ag.onclick=()=>tMsgDialog("Relancer la notification ?","<p>Les médecins qui n'ont pas encore répondu sont prévenus à nouveau. Les réponses déjà reçues repartent à zéro.</p>","Relancer","",async()=>{ const {error}=await sb.rpc("lab_round_start"); if(error) toast(error.message||"Échec"); else toast("🧪 Notification renvoyée."); labPrev=[]; await loadLab(); labPrev=S.lab.answers.map(x=>({...x})); render(); });
+}
+
 /* ---------- Bande flottante (ordinateur, Chrome / Edge) : ce qui est à traiter, par-dessus les autres programmes ----------
    Utilise la fenêtre « Picture-in-Picture » de document : toujours au premier plan, déplaçable et redimensionnable.
    Elle se ferme avec l'app (la fenêtre de l'app peut rester réduite). Rien n'est stocké : elle lit les données déjà chargées. */
@@ -1429,6 +1513,7 @@ const STRIP_CSS=`*{box-sizing:border-box}html,body{margin:0;height:100%}body{fon
 .it .w{font-size:11.5px;color:#7a705f;white-space:nowrap}.it .w.late{color:#c62828;font-weight:700}
 .hide .it .n b{filter:blur(5px)}.empty{padding:14px 8px;text-align:center;color:#6b6252}.empty b{display:block;font-size:15px;margin-bottom:4px;color:#2e7d32}
 .more{display:block;width:100%;background:none;border:0;color:#1e63c6;font:inherit;font-size:12px;padding:4px;cursor:pointer}
+.slab{flex:none;background:#c62828;color:#fff;padding:7px 8px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12.5px}.slab b{flex:1;min-width:140px}.slab span{display:flex;gap:5px}.slab button{border:0;border-radius:6px;padding:4px 9px;font:inherit;font-size:12px;cursor:pointer;background:#fff;color:#c62828;font-weight:700}.slab button+button{background:rgba(255,255,255,.2);color:#fff}
 @media (max-height:110px){.ls{display:none}.cnt{padding:5px 8px}}
 .hc{display:none;gap:4px}.hc span{background:rgba(255,255,255,.16);border-radius:99px;padding:1px 7px;font-size:12px;white-space:nowrap}.hc span.hot{background:#c62828}
 @media (max-height:70px){.cnt{display:none}.hc{display:flex}.sh{height:100%}}`;
@@ -1453,8 +1538,9 @@ function stripHTML(){
   if(D.threads.length) ls+=`<p class="gh">Messages</p>${D.threads.map(x=>`<button class="it" style="--c:#2b3a4a" data-thread="${x.t.id}"><span class="n"><b>${esc(tTitle(x.t))}</b><small>${x.n} nouveau${x.n>1?"x":""} message${x.n>1?"s":""}</small></span></button>`).join("")}`;
   if(D.cases.length) ls+=`<p class="gh">Discussions de cas</p>${D.cases.map(c=>`<button class="it" style="--c:#7b3fb5" data-case="${c.id}"><span class="n"><b>${esc(c.title||"Discussion")}</b><small>Nouveau message</small></span></button>`).join("")}`;
   const chips=total?[D.reqs.length?`<span${D.late?' class="hot"':""}>📥 ${D.reqs.length}${D.late?` · ${D.late} 🔴`:""}</span>`:"",nT?`<span>💬 ${nT}</span>`:"",D.cases.length?`<span>🩺 ${D.cases.length}</span>`:""].join(""):`<span class="ok">✓ Rien à traiter</span>`;
+  const lab=labPending()?`<div class="slab">🧪 <b>Laboratoire : prélèvements ?</b><span><button data-striplab="oui">Oui, j'arrive</button><button data-striplab="non">Non</button></span></div>`:"";
   return `<div class="sh"><img src="logo.png" alt=""><b>${total?total+" à traiter":"CMPL"}</b><span class="hc">${total?chips.replace(/ class="ok"/,""):""}</span><button data-hide title="Flouter les noms (patient devant l'écran)">${STRIP.hide?"👁 Afficher":"🙈 Masquer"}</button><button data-go="app" title="Ouvrir l'app">↗</button></div>
-    <div class="cnt">${chips}</div><div class="ls">${ls||`<div class="empty"><b>Tout est traité 🎉</b>Les nouvelles demandes apparaîtront ici.</div>`}</div>`;
+    ${lab}<div class="cnt">${chips}</div><div class="ls">${ls||`<div class="empty"><b>Tout est traité 🎉</b>Les nouvelles demandes apparaîtront ici.</div>`}</div>`;
 }
 function stripGo(fn){
   lastAct=Date.now(); markActive();
@@ -1466,6 +1552,7 @@ function stripRender(){
   const d=w.document; d.body.className=STRIP.hide?"hide":""; d.body.innerHTML=stripHTML();
   const q=s=>d.querySelectorAll(s);
   q("[data-hide]").forEach(b=>b.onclick=()=>{ STRIP.hide=!STRIP.hide; try{ localStorage.setItem("cmpl_strip_hide",STRIP.hide?"1":"0"); }catch(e){} stripRender(); });
+  q("[data-striplab]").forEach(b=>b.onclick=()=>{ lastAct=Date.now(); labAnswer(b.dataset.striplab,b); });
   q("[data-go]").forEach(b=>b.onclick=()=>stripGo(()=>{ if(b.dataset.go==="inbox"&&S.me){ S.cscreen="inbox"; S.archive=false; S.scope="all"; S.iq=""; S.itype="all"; render(); } }));
   q("[data-req]").forEach(b=>b.onclick=()=>stripGo(()=>{ const id=+b.dataset.req; clearPend(); S.cscreen="inbox"; S.archive=false; S.scope="all"; S.iq=""; S.itype="all"; S.short=false; S.sel=id; render(); scrollTo(0,0); }));
   q("[data-thread]").forEach(b=>b.onclick=()=>stripGo(()=>{ const id=+b.dataset.thread; S.cscreen="messages"; render(); const x=document.querySelector(`[data-thread="${id}"]`); if(x) x.click(); }));
@@ -2385,7 +2472,7 @@ function patientReq(a){
    ===================================================================== */
 // Agenda Rosa des professionnels : chacun s'y connecte avec son propre compte Rosa
 const ROSA_PRO_URL="https://hp-calendar.rosa.be/";
-const APP_VERSION="20261209c";
+const APP_VERSION="20261209d";
 const versionHTML = () => `<p class="hint appver" translate="no">Version ${APP_VERSION}</p>`;
 const ROLE_LABEL={secretariat:"Secrétariat",provider:"Prestataire",admin:"Administrateur",gestion:"Administration",patient:"Patient"};
 const isDesk = () => S.me.role==="secretariat"||S.me.role==="admin";
@@ -2397,6 +2484,7 @@ const canPub = () => isDesk()||isGestion();
 /* ----- navigation de l'équipe : 3 onglets + « Écrire » + menu de la photo -----
    Ordinateur : onglets en haut. Téléphone : barre en bas (comme les apps habituelles). */
 const SI={
+ tube:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 2v17.5a2.5 2.5 0 0 1-5 0V2"/><path d="M8.5 2h7"/><path d="M9.5 13h5"/></svg>',
  mega:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11v3a1 1 0 0 0 1 1h3l5 4V6L7 10H4a1 1 0 0 0-1 1Z"/><path d="M16 8.5a5 5 0 0 1 0 7"/><path d="M19 6a8.5 8.5 0 0 1 0 12"/></svg>',
  inbox:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>',
  tasks:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>',
@@ -4821,8 +4909,8 @@ function renderStaff(a){
   if(S.cscreen==="binder"){ S.cscreen="directory"; S.dirTab="binder"; }  // le classeur fait partie de l'annuaire
   const sc=S.cscreen;
   const nav=staffNavHTML(sc);
-  let body=S.shareFile?`<div class="sharebar">📎 <b>${esc(S.shareFile.name)}</b> sera joint à la prochaine conversation que vous ouvrez.<button type="button" class="linkbtn" id="sh-cancel">Annuler</button></div>`:"";
-  if(sc==="dash") body+=dashHTML(); else if(sc==="pfile") body+=pfileHTML(); else if(sc==="visits") body+=visitsHTML(); else if(sc==="handovers") body+=handoversHTML(); else if(sc==="rooms") body+=roomsHTML(); else if(sc==="checklists") body+=checklistsHTML(); else if(sc==="cases") body+=casesHTML(); else if(sc==="meetings") body+=meetingsHTML(); else if(sc==="pause") body+=pauseHTML(); else if(sc==="polls") body+=pollsHTML(); else if(sc==="directory") body+=directoryHTML(); else if(sc==="stats"&&isAdmin()) body+=statsHTML(); else if(sc==="journal"&&isAdmin()) body+=journalHTML(); else if(sc==="compose") body+=composeHTML(); else if(sc==="inventory") body+=inventoryHTML(); else if(sc==="equip") body+=equipHTML(); else if(sc==="tasks") body+=tasksHTML(); else if(sc==="accounts") body+=accountsHTML(); else if(sc==="news") body+=newsAdminHTML(); else if(sc==="team") body+=teamHTML(); else if(sc==="settings") body+=settingsHTML(); else if(sc==="help") body+=staffHelpHTML(); else if(sc==="leaves") body+=leavesHTML(); else if(sc==="patients") body+=patientsHTML(); else if(sc==="messages") body+=teamHTML2(); else if(sc==="templates") body+=templatesHTML(); else if(sc==="binder") body+=binderHTML(); else if(sc==="desk") body+=deskHTML(); else if(sc==="waitlist") body+=waitlistHTML(); else if(sc==="fiches") body+=fichesHTML(); else if(sc==="infos") body+=infosHTML(); else if(sc==="feedback"&&isAdmin()) body+=feedbackHTML(); else if(sc==="annonces"&&isAdmin()) body+=annoncesHTML(); else if(sc==="hours"&&canOffice()) body+=hoursHTML(); else if(sc==="cash"&&canOffice()) body+=cashHTML(); else body+=inboxHTML();
+  let body=labBarHTML()+(S.shareFile?`<div class="sharebar">📎 <b>${esc(S.shareFile.name)}</b> sera joint à la prochaine conversation que vous ouvrez.<button type="button" class="linkbtn" id="sh-cancel">Annuler</button></div>`:"");
+  if(sc==="dash") body+=dashHTML(); else if(sc==="pfile") body+=pfileHTML(); else if(sc==="visits") body+=visitsHTML(); else if(sc==="handovers") body+=handoversHTML(); else if(sc==="rooms") body+=roomsHTML(); else if(sc==="checklists") body+=checklistsHTML(); else if(sc==="cases") body+=casesHTML(); else if(sc==="meetings") body+=meetingsHTML(); else if(sc==="pause") body+=pauseHTML(); else if(sc==="polls") body+=pollsHTML(); else if(sc==="directory") body+=directoryHTML(); else if(sc==="stats"&&isAdmin()) body+=statsHTML(); else if(sc==="journal"&&isAdmin()) body+=journalHTML(); else if(sc==="compose") body+=composeHTML(); else if(sc==="inventory") body+=inventoryHTML(); else if(sc==="equip") body+=equipHTML(); else if(sc==="labo"&&canLab()) body+=laboHTML(); else if(sc==="tasks") body+=tasksHTML(); else if(sc==="accounts") body+=accountsHTML(); else if(sc==="news") body+=newsAdminHTML(); else if(sc==="team") body+=teamHTML(); else if(sc==="settings") body+=settingsHTML(); else if(sc==="help") body+=staffHelpHTML(); else if(sc==="leaves") body+=leavesHTML(); else if(sc==="patients") body+=patientsHTML(); else if(sc==="messages") body+=teamHTML2(); else if(sc==="templates") body+=templatesHTML(); else if(sc==="binder") body+=binderHTML(); else if(sc==="desk") body+=deskHTML(); else if(sc==="waitlist") body+=waitlistHTML(); else if(sc==="fiches") body+=fichesHTML(); else if(sc==="infos") body+=infosHTML(); else if(sc==="feedback"&&isAdmin()) body+=feedbackHTML(); else if(sc==="annonces"&&isAdmin()) body+=annoncesHTML(); else if(sc==="hours"&&canOffice()) body+=hoursHTML(); else if(sc==="cash"&&canOffice()) body+=cashHTML(); else body+=inboxHTML();
   document.body.classList.add("hasbar","sidenav"); document.body.classList.remove("ddopen");
   a.innerHTML=nav+(sc==="dash"?"":urgBannerHTML()+annBannerHTML())+(sc==="inbox"||sc==="messages"?bdayBannerHTML():"")+body;
   bindAnnBanner();
@@ -4841,7 +4929,8 @@ function renderStaff(a){
   const bk=$(".ddback"); if(bk) bk.onclick=closeDD;
   $$("[data-cs]").forEach(b=>b.onclick=()=>{ closeDD(); if(CREC&&b.dataset.cs!=="compose") composeRecStop(false); if("mtgo" in b.dataset) S.mtGroup=b.dataset.mtgo?+b.dataset.mtgo:null; S.cscreen=b.dataset.cs; render(); window.scrollTo(0,0); });
   const shc=$("#sh-cancel"); if(shc) shc.onclick=()=>{ S.shareFile=null; render(); };
-  if(sc==="dash") bindDash(); else if(sc==="pfile") bindPfile(); else if(sc==="visits") bindVisits(); else if(sc==="handovers") bindHandovers(); else if(sc==="rooms") bindRooms(); else if(sc==="checklists") bindChecklists(); else if(sc==="cases") bindCases(); else if(sc==="meetings") bindMeetings(); else if(sc==="pause") bindPause(); else if(sc==="polls") bindPolls(); else if(sc==="directory") bindDirectory(); else if(sc==="stats"&&isAdmin()) bindStats(); else if(sc==="journal"&&isAdmin()) bindJournal(); else if(sc==="compose") bindCompose(); else if(sc==="inventory") bindInventory(); else if(sc==="equip") bindEquip(); else if(sc==="tasks") bindTasks(); else if(sc==="accounts") bindAccounts(); else if(sc==="news") bindNewsAdmin(); else if(sc==="team") bindTeam(); else if(sc==="settings") bindSettings(); else if(sc==="help"||sc==="leaves") {} else if(sc==="patients") bindPatients(); else if(sc==="messages") bindTeam2(); else if(sc==="templates") bindTemplates(); else if(sc==="binder") bindBinder(); else if(sc==="desk") bindDesk(); else if(sc==="waitlist"){ if(S.waitlist) bindWaitlist(); } else if(sc==="fiches") bindFiches(); else if(sc==="infos") bindInfos(); else if(sc==="feedback"&&isAdmin()) bindFeedback(); else if(sc==="annonces"&&isAdmin()) bindAnnonces(); else if(sc==="hours"&&canOffice()) bindHours(); else if(sc==="cash"&&canOffice()) bindCash(); else bindInbox();
+  document.querySelectorAll("[data-labbar]").forEach(b=>b.onclick=()=>labAnswer(b.dataset.labbar,b));
+  if(sc==="dash") bindDash(); else if(sc==="pfile") bindPfile(); else if(sc==="visits") bindVisits(); else if(sc==="handovers") bindHandovers(); else if(sc==="rooms") bindRooms(); else if(sc==="checklists") bindChecklists(); else if(sc==="cases") bindCases(); else if(sc==="meetings") bindMeetings(); else if(sc==="pause") bindPause(); else if(sc==="polls") bindPolls(); else if(sc==="directory") bindDirectory(); else if(sc==="stats"&&isAdmin()) bindStats(); else if(sc==="journal"&&isAdmin()) bindJournal(); else if(sc==="compose") bindCompose(); else if(sc==="inventory") bindInventory(); else if(sc==="equip") bindEquip(); else if(sc==="labo"&&canLab()) bindLabo(); else if(sc==="tasks") bindTasks(); else if(sc==="accounts") bindAccounts(); else if(sc==="news") bindNewsAdmin(); else if(sc==="team") bindTeam(); else if(sc==="settings") bindSettings(); else if(sc==="help"||sc==="leaves") {} else if(sc==="patients") bindPatients(); else if(sc==="messages") bindTeam2(); else if(sc==="templates") bindTemplates(); else if(sc==="binder") bindBinder(); else if(sc==="desk") bindDesk(); else if(sc==="waitlist"){ if(S.waitlist) bindWaitlist(); } else if(sc==="fiches") bindFiches(); else if(sc==="infos") bindInfos(); else if(sc==="feedback"&&isAdmin()) bindFeedback(); else if(sc==="annonces"&&isAdmin()) bindAnnonces(); else if(sc==="hours"&&canOffice()) bindHours(); else if(sc==="cash"&&canOffice()) bindCash(); else bindInbox();
 }
 
 /* ----- durée estimée des rendez-vous de médecine générale (visible par l'équipe seulement) ----- */
@@ -7025,6 +7114,7 @@ function navGroups(){
      ...(isAdmin()||isGestion()?[{cs:"team",ic:SI.team,t:"Comptes de l'équipe"}]:[])]},
    {h:"Secrétariat",it:[
      {cs:"desk",ic:SI.phone,t:"Accueil",n:isDesk()?deskTodayCount():0},
+     ...(canLab()?[{cs:"labo",ic:SI.tube,t:"Prélèvements",n:labOpen()?labSummary().oui:0}]:[]),
      {cs:"infos",ic:SI.idcard,t:"Infos et documents"},
      {cs:"directory",ic:SI.contacts,t:"Annuaire"},
      {cs:"rooms",ic:SI.door,t:"Locaux"},
@@ -7925,6 +8015,8 @@ function startRealtime(){
       .on("postgres_changes",{event:"*",schema:"public",table:"checklist_runs"},()=>orgRt())
       .on("postgres_changes",{event:"*",schema:"public",table:"meeting_items"},()=>orgRt())
       .on("postgres_changes",{event:"*",schema:"public",table:"kudos"},()=>orgRt())
+      .on("postgres_changes",{event:"*",schema:"public",table:"lab_rounds"},()=>{ if(S.me.role!=="patient") labRt(); })
+      .on("postgres_changes",{event:"*",schema:"public",table:"lab_round_answers"},()=>{ if(S.me.role!=="patient") labRt(); })
       .subscribe();
   }catch(e){ console.error(e); RT=null; }
 }

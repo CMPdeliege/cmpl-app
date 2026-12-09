@@ -2364,3 +2364,26 @@ span.medit{font-style:italic}
 /* compte enfant géré par les parents */
 .kidmgr b{color:#7b3fb5}
 .kidnote{margin:10px 0 6px;padding:7px 10px;border-radius:8px;background:#f3ecfa;color:#4d2a73;font-size:13.5px}
+
+/* Prélèvements (passage du laboratoire) */
+.semo{display:inline-flex;width:20px;justify-content:center;font-size:16px}
+.labpop{position:fixed;inset:0;z-index:9999;background:rgba(30,20,20,.55);display:flex;align-items:center;justify-content:center;padding:16px;animation:labin .2s ease}
+@keyframes labin{from{opacity:0}to{opacity:1}}
+.labbox{background:#fff;border-radius:18px;max-width:420px;width:100%;padding:26px 22px 18px;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.35);border-top:6px solid #c62828}
+.labic{font-size:46px;line-height:1;animation:labpulse 1.2s ease-in-out infinite}
+@keyframes labpulse{50%{transform:scale(1.15)}}
+.labbox h2{margin:10px 0 6px;font-size:22px}.labbox p{margin:0 0 18px;font-size:16px}
+.labbtns{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+.labbox .labbtns .btn{flex:1;min-width:150px;font-size:16px;padding:12px 14px}
+.btn.labyes{background:#2e7d32;border-color:#2e7d32;color:#fff}
+.labhide{margin-top:14px;font-size:13px}
+.labbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:#fdecea;border:1px solid #f3b8b3;color:#8a1c14;border-radius:12px;padding:10px 14px;margin:0 0 14px}
+.labbar .labbtns{margin-left:auto}.labbar .btn{padding:6px 12px}
+.labstart{padding:20px 0}.btn.big{font-size:18px;padding:16px 22px}
+.labsum{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0}
+.lchip{border-radius:99px;padding:6px 12px;background:#efe8da;font-weight:600}
+.lchip.yes{background:#e3f1e4;color:#2e7d32}.lchip.no{background:#f2f2f2;color:#555}.lchip.wait{background:#fff4dc;color:#9a6200}
+.lablist{display:grid;gap:8px;margin:12px 0 16px;max-width:640px}
+.labrow{display:grid;grid-template-columns:1fr auto auto;gap:12px;align-items:center;background:#fff;border:1px solid #e8e0d0;border-left:5px solid #ccc;border-radius:10px;padding:10px 14px}
+.labrow.yes{border-left-color:#2e7d32;background:#f3faf3}.labrow.no{border-left-color:#9e9e9e}.labrow.wait{border-left-color:#e0a000}.labrow.away{border-left-color:#bbb;opacity:.7}
+.labrow small{color:#7a705f;min-width:40px;text-align:right}
