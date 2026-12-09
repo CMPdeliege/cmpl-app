@@ -785,7 +785,7 @@ async function imageForPdf(url){
   const blob=await new Promise(ok=>c.toBlob(ok,"image/jpeg",0.82));
   return {w:c.width,h:c.height,data:new Uint8Array(await blob.arrayBuffer())};
 }
-async function conversationPdf(r, who){
+async function conversationPdf(r, who, staff=false){
   const W=595.28, H=841.89, M=50, CW=W-2*M, pages=[], imgs=[];
   let ops=[], y=0;
   const RED="0.439 0.149 0.161", GOLD="0.624 0.510 0.282", GREY="0.43 0.37 0.36", INK="0.17 0.11 0.11";
@@ -802,14 +802,15 @@ async function conversationPdf(r, who){
   para(`Patient : ${who.name}${who.birth?` · né(e) le ${who.birth}`:""}`,{size:10,color:GREY});
   para(`Avec : ${reqWho(r)} · Commencée le ${fmtDate(r.created_at)}${r.closed_at?` · Clôturée le ${fmtDate(r.closed_at)}`:""}`,{size:10,color:GREY});
   para(`Document enregistré le ${new Date().toLocaleString("fr-BE")}`,{size:10,color:GREY});
+  if(staff) para("Document interne à l'équipe — à classer dans le dossier du patient (CareConnect).",{size:9.5,color:GREY});
   const ans=Object.entries(r.answers||{}).filter(([k,v])=>!HIDDEN_KEYS.has(k)&&v);
-  if(ans.length&&r.type!=="centre"){ rule(); para("Votre demande",{size:11.5,bold:true,gap:5});
+  if(ans.length&&r.type!=="centre"){ rule(); para(staff?"Demande du patient":"Votre demande",{size:11.5,bold:true,gap:5});
     for(const [k,v] of ans) para(`${LABELS[k]||k} : ${v}`,{indent:8}); }
   if(r.type==="prescription"&&(r.request_items||[]).some(i=>i.decision)){ para("Décision",{size:11.5,bold:true,gap:8});
     for(const i of r.request_items) para(`${i.label} (${qtyText(i.quantity||1).replace(/^ · /,"")}) : ${i.decision==="accorde"?"prescrit":i.decision?"non renouvelé":"en attente"}`,{indent:8}); }
   rule(); para("Messages",{size:11.5,bold:true,gap:5});
   for(const m of msgsOf(r)){
-    const atts=m.attachments||[], from=m.from_patient?"Vous":(m.author_label||"Le centre");
+    const atts=m.attachments||[], from=m.from_patient?(staff?(r.child_id?`${patientName(r.patient_id)} (parent)`:patientName(r.patient_id)):"Vous"):(m.author_label||"Le centre");
     need(40); y-=8; para(`${from} · ${new Date(m.created_at).toLocaleDateString("fr-BE")} ${new Date(m.created_at).toLocaleTimeString("fr-BE",{hour:"2-digit",minute:"2-digit"})}`,{size:9.5,bold:true,color:m.from_patient?GOLD:RED});
     if(!(atts.length&&AUTO_BODY.test(m.body))) para(m.body,{indent:8});
     for(const a of atts){
@@ -856,6 +857,15 @@ async function saveFile(blob,name){
   const url=URL.createObjectURL(blob), a=document.createElement("a"); a.href=url; a.download=name; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(()=>URL.revokeObjectURL(url),60000);
 }
+async function staffConvPdf(r,b){
+  if(b.disabled) return; const label=b.innerHTML; b.disabled=true; b.textContent="Préparation du PDF…";
+  try{ const c=r.child_id?S.children?.[r.child_id]:null, p=S.profiles[r.patient_id]||{};
+    const who=c?{name:`${c.first_name} ${c.last_name}`,birth:fmtDate(c.birth_date)}:{name:patientName(r.patient_id),birth:p.birth_date?fmtDate(p.birth_date):""};
+    const blob=await conversationPdf(r,who,true);
+    const nm=who.name.normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^A-Za-z0-9]+/g,"-").replace(/^-|-$/g,"");
+    await saveFile(blob,`conversation-${nm||"patient"}-${new Date(r.created_at).toISOString().slice(0,10)}.pdf`); }
+  catch(e){ console.error(e); toast("Le PDF n'a pas pu être créé. Réessayez."); }
+  b.disabled=false; b.innerHTML=label; }
 function bindSavePdf(r){
   const b=$("#savepdf"); if(!b) return; let ready=null;
   b.onclick=async()=>{
@@ -2375,7 +2385,7 @@ function patientReq(a){
    ===================================================================== */
 // Agenda Rosa des professionnels : chacun s'y connecte avec son propre compte Rosa
 const ROSA_PRO_URL="https://hp-calendar.rosa.be/";
-const APP_VERSION="20261209b";
+const APP_VERSION="20261209c";
 const versionHTML = () => `<p class="hint appver" translate="no">Version ${APP_VERSION}</p>`;
 const ROLE_LABEL={secretariat:"Secrétariat",provider:"Prestataire",admin:"Administrateur",gestion:"Administration",patient:"Patient"};
 const isDesk = () => S.me.role==="secretariat"||S.me.role==="admin";
@@ -4985,7 +4995,7 @@ function detailHTML(){
     ${r.child_id?`<div class="pinfo"><span>Né(e) le <b>${fmtDate(S.children[r.child_id]?.birth_date)}</b></span><span class="kidmgr">👪 Compte enfant, géré par <b>${esc(guardianNames(r.child_id,r.patient_id))}</b></span><span>Tél. parent <b>${esc(p.phone||"—")}</b></span></div>`
     :`<div class="pinfo"><span>Né(e) le <b>${fmtDate(p.birth_date)}</b></span><span>Tél. <b>${esc(p.phone||"—")}</b></span></div>`}
     ${extraContactsHTML(p)}
-    <div class="pfline">${r.child_id?pfBtn("c",r.child_id,"Page patient"):pfBtn("p",r.patient_id,"Page patient")}</div>${r.child_id?pfPeekHTML("c",r.child_id):pfPeekHTML("p",r.patient_id)}
+    <div class="pfline">${r.child_id?pfBtn("c",r.child_id,"Page patient"):pfBtn("p",r.patient_id,"Page patient")}${r.purged_at?"":`<button type="button" class="linkbtn pfbtn" id="spdf" style="margin-left:14px" title="Télécharger la conversation en PDF, par exemple pour la classer dans CareConnect">📄 PDF de la conversation</button>`}</div>${r.child_id?pfPeekHTML("c",r.child_id):pfPeekHTML("p",r.patient_id)}
     <div class="meta" style="margin-top:6px"><span class="tag">${TYPES[r.type].label}</span>${durHTML(r)}${teamOkHTML(r)}<span class="pill st-${stClass(r)}">${stLabel(r)}</span><span>Reçue ${fmt(r.created_at)} · ${esc(reqWho(r))}</span></div></div></div>
    ${open?`<div class="prioedit"><span class="hint">Priorité</span>${["haute","normale","basse"].map(k=>`<button class="dec p-${k}" aria-pressed="${r.priority===k}" data-prio="${k}">${PRIO_LABEL[k]}</button>`).join("")}</div><div>${dueHTML(r)}</div>`:""}
       ${open&&r.type!=="centre"?(canMarkSeen(r)?`<div class="seenrow"><button class="btn ghost seenbtn" id="seen">✓ Vu · prévenir le patient</button><span class="hint">Le patient voit que sa demande est en cours de traitement (notification, sans e-mail).</span></div>`
@@ -5007,7 +5017,7 @@ function detailHTML(){
     ${r.type!=="centre"?`<label class="chk2 trinform"><input type="checkbox" id="trinform" checked> Prévenir le patient que sa demande est transmise</label>`:""}</div>
    <p class="hint">Envoyer garde la conversation ouverte. Pas de diagnostic ni de résultat détaillé par message : pour un problème médical, proposez un rendez-vous.</p>`
    :r.purged_at?`<div class="closed"><b>Contenu effacé le ${fmtDate(r.purged_at)}</b><span>Effacement automatique ${PURGE_DAYS} jours après la clôture.</span></div>`
-   :`<div class="closed"><b>Classée ${r.closed_at?fmt(r.closed_at):""}</b><span>Le patient peut la relire mais plus y écrire. Effacement automatique le ${fmtDate(purgeDate(r))}.</span><button class="btn ghost" id="reopen">Rouvrir</button></div>`}
+   :`<div class="closed"><b>Classée ${r.closed_at?fmt(r.closed_at):""}</b><span>Le patient peut la relire mais plus y écrire. Effacement automatique le ${fmtDate(purgeDate(r))}.</span><div class="btnrow"><button class="btn ghost" id="spdf2">${IC.doc} Télécharger en PDF</button><button class="btn ghost" id="reopen">Rouvrir</button></div></div>`}
   </div>`;
 }
 // Mots laissés lors d'un transfert (visibles seulement par l'équipe)
@@ -5033,6 +5043,7 @@ function bindInbox(){
 function bindDetail(){
   const r=S.reqs.find(x=>x.id===S.sel); if(!r) return;
   if(!opened.has(r.id)){ opened.add(r.id); sb.rpc("mark_request_opened",{p_id:r.id}).then(()=>{}); }
+  ["#spdf","#spdf2"].forEach(sel=>{ const b=$(sel); if(b) b.onclick=()=>staffConvPdf(r,b); });
   const ro=$("#reopen"); if(ro){ ro.onclick=async()=>{ if(await run(()=>sb.rpc("reopen_request",{p_id:r.id}),"Conversation rouverte")){ S.archive=false; await refresh(); } }; return; }
   if(r.status==="traite") return;
   const close=$("#close"), key="s"+r.id;
