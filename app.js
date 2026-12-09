@@ -1061,6 +1061,7 @@ async function loadStaff(){
   if(kidIds.length){ const {data}=await sb.from("children").select("id,first_name,last_name,birth_date,status,created_by").in("id",kidIds); for(const c of data||[]) S.children[c.id]=c; }
   await loadGuardians(Object.keys(S.children||{}));
   await loadLab(); labPrev=S.lab.answers.map(x=>({...x})); setTimeout(labPopCheck,500);
+  await loadHelp(); setTimeout(helpPopCheck,600);
   const more=[...new Set([...(S.pendingKids||[]).map(c=>c.created_by),...(S.tasks||[]).map(t=>t.patient_id)].filter(Boolean))].filter(id=>!S.profiles[id]);
   if(more.length){ const {data}=await sb.from("profiles").select("id,first_name,last_name,birth_date,phone").in("id",more); for(const p of data||[]) S.profiles[p.id]=p; }
   await Promise.all([loadProviderAvatars(), loadAvatars([S.me.id, ...ids, ...S.team.map(t=>t.id)])]);
@@ -1515,6 +1516,131 @@ function bindLabo(){
   const ag=$("#lab-again"); if(ag) ag.onclick=()=>tMsgDialog("Relancer la notification ?","<p>Les médecins qui n'ont pas encore répondu sont prévenus à nouveau. Les réponses déjà reçues repartent à zéro.</p>","Relancer","",async()=>{ const ids=S.lab.answers.filter(a=>!a.away).map(a=>a.user_id); const {error}=await sb.rpc("lab_round_start",ids.length&&!S.labCandErr?{p_users:ids}:{}); if(error) toast(error.message||"Échec"); else toast("🧪 Notification renvoyée."); labPrev=[]; await loadLab(); labPrev=S.lab.answers.map(x=>({...x})); render(); });
 }
 
+/* ---------- Demander de l'aide entre collègues (migration 105) ----------
+   Deux niveaux : « coup de main » et « urgence ». Le local est indiqué automatiquement (planning des locaux).
+   Raccourci discret : Ctrl + Alt + A (Ctrl + Option + A sur Mac) = urgence immédiate. */
+S.help={ok:null,alerts:[],resp:[]};
+async function loadHelp(){
+  if(!S.me||S.me.role==="patient") return;
+  try{
+    const since=new Date(Date.now()-60*6e4).toISOString();
+    const {data,error}=await sb.from("help_alerts").select("*").is("resolved_at",null).gte("created_at",since).order("created_at",{ascending:false});
+    if(error) throw error; S.help.ok=true; S.help.alerts=data||[];
+    if(S.help.alerts.length){ const ids=S.help.alerts.map(a=>a.id); const {data:r}=await sb.from("help_responses").select("*").in("alert_id",ids); S.help.resp=r||[];
+      const t=await sb.from("help_targets").select("*").in("alert_id",ids); S.help.targets=t.error?null:(t.data||[]); } else { S.help.resp=[]; S.help.targets=[]; }
+    const ph=await sb.from("help_phone").select("user_id"); S.help.phone=ph.error?null:new Set((ph.data||[]).map(x=>x.user_id));
+  }catch(e){ S.help.ok=false; S.help.alerts=[]; S.help.resp=[]; }
+}
+const helpPlace = () => { try{ return myRoomNow()||(["secretariat","gestion"].includes(S.me.role)?"Accueil":""); }catch(e){ return ""; } };
+const helpWho = a => staffName(a.sender);
+const helpComing = a => S.help.resp.filter(r=>r.alert_id===a.id).map(r=>staffName(r.user_id));
+let helpTimer=0;
+function helpRt(){ clearTimeout(helpTimer); helpTimer=setTimeout(async()=>{
+  const before=new Set(S.help.resp.map(r=>r.alert_id+":"+r.user_id));
+  await loadHelp();
+  for(const r of S.help.resp){ if(before.has(r.alert_id+":"+r.user_id)) continue; const a=S.help.alerts.find(x=>x.id===r.alert_id);
+    if(a&&a.sender===S.me.id) toast(`🆘 ${staffName(r.user_id)} arrive.`); }
+  render(); helpPopCheck(); stripSync(); },250); }
+async function helpSend(level,place,quiet=false,users=null){
+  const args={p_level:level,p_place:place||null}; if(users) args.p_users=users;
+  const {data,error}=await sb.rpc("help_alert_send",args);
+  if(error){ toast(error.message||"L'alerte n'a pas pu être envoyée. Appelez directement."); return false; }
+  toast(quiet?"✓":level==="urgence"?"🔴 Alerte envoyée à l'équipe.":"🟠 Demande d'aide envoyée à l'équipe.");
+  await loadHelp(); render(); stripSync(); return true;
+}
+async function helpRespond(id,btn){ if(btn) btn.disabled=true;
+  const {error}=await sb.rpc("help_alert_respond",{p_id:id}); if(error) toast(error.message||"Échec");
+  else toast("🆘 Votre collègue sait que vous arrivez."); helpSeen.add(id); helpPopClose(); await loadHelp(); render(); stripSync(); }
+async function helpResolve(id,btn){ if(btn) btn.disabled=true;
+  await sb.rpc("help_alert_resolve",{p_id:id}); toast("✅ Situation réglée."); helpPopClose(); await loadHelp(); render(); stripSync(); }
+// fenêtre chez les collègues
+const helpSeen=new Set(); let helpBeep=0;
+function helpPopClose(){ const d=document.getElementById("helppop"); if(d) d.remove(); clearInterval(helpBeep); helpBeep=0; }
+const helpIsTarget = a => !S.help.targets || S.help.targets.some(t=>t.alert_id===a.id&&t.user_id===S.me.id);
+const helpCount = a => S.help.targets?S.help.targets.filter(t=>t.alert_id===a.id).length:null;
+function helpPending(){ return (S.help.alerts||[]).find(a=>a.sender!==S.me.id&&helpIsTarget(a)&&!helpSeen.has(a.id)&&!S.help.resp.some(r=>r.alert_id===a.id&&r.user_id===S.me.id)); }
+function beepHelp(urg){ try{ const C=window.AudioContext||window.webkitAudioContext; if(!C) return; const c=new C(), o=c.createOscillator(), g=c.createGain(); o.type="square"; o.frequency.value=urg?990:740; g.gain.value=urg?0.12:0.07; o.connect(g); g.connect(c.destination); o.start();
+  setTimeout(()=>{ o.frequency.value=urg?740:560; },160); setTimeout(()=>{ o.stop(); c.close(); },urg?480:340); }catch(e){} }
+function helpPopCheck(){
+  const a=helpPending(); const cur=document.getElementById("helppop");
+  if(!a){ if(cur) helpPopClose(); return; }
+  if(cur&&+cur.dataset.id===a.id) return; if(cur) helpPopClose();
+  const urg=a.level==="urgence", coming=helpComing(a);
+  const d=document.createElement("div"); d.id="helppop"; d.dataset.id=a.id; d.className="helppop"+(urg?" urg":""); d.setAttribute("role","alertdialog"); d.setAttribute("aria-modal","true"); d.setAttribute("aria-labelledby","helppop-t");
+  d.innerHTML=`<div class="helpbox"><div class="helpic">${urg?"🔴":"🟠"}</div><h2 id="helppop-t">${urg?"URGENCE — venez vite":"Besoin d'un coup de main"}</h2>
+    <p class="helpwho"><b>${esc(helpWho(a))}</b>${a.place?` · ${esc(a.place)}`:""}</p><p class="helpwhen">il y a ${Math.max(0,Math.round((Date.now()-new Date(a.created_at))/6e4))} min${coming.length?` · déjà en route : ${esc(coming.join(", "))}`:""}</p>
+    <div class="labbtns"><button type="button" class="btn helpgo" data-hgo>J'arrive</button><button type="button" class="btn ghost" data-hno>Je ne peux pas</button></div></div>`;
+  document.body.appendChild(d);
+  d.querySelector("[data-hgo]").onclick=e=>helpRespond(a.id,e.currentTarget);
+  d.querySelector("[data-hno]").onclick=()=>{ helpSeen.add(a.id); helpPopClose(); render(); helpPopCheck(); };
+  try{ navigator.vibrate&&navigator.vibrate(urg?[300,120,300,120,300]:[200,100,200]); }catch(e){}
+  try{ if(document.hidden&&"Notification" in window&&Notification.permission==="granted"&&!IS_NATIVE){ const nt=new Notification(urg?"🔴 URGENCE – venez vite":"🟠 Besoin d'un coup de main",{body:`${helpWho(a)}${a.place?" – "+a.place:""}`,tag:"cmpl-aide-"+a.id,requireInteraction:true}); nt.onclick=()=>{ try{ window.focus(); }catch(e){} nt.close(); }; } }catch(e){}
+  beepHelp(urg); let n=0; helpBeep=setInterval(()=>{ if(++n>(urg?8:2)){ clearInterval(helpBeep); return; } beepHelp(urg); },urg?3000:6000);
+  setTimeout(()=>{ const b=d.querySelector("[data-hgo]"); if(b) b.focus(); },50);
+}
+// bandeau : mes alertes en cours, et les alertes des collègues déjà vues
+function helpBarHTML(){
+  const A=(S.help.alerts||[]).filter(a=>a.sender===S.me.id||helpIsTarget(a)); if(!A.length) return "";
+  return A.map(a=>{ const mine=a.sender===S.me.id, urg=a.level==="urgence", coming=helpComing(a);
+    return `<div class="helpbar${urg?" urg":""}">${urg?"🔴":"🟠"} <span>${mine?`<b>Votre ${urg?"alerte":"demande d'aide"} est envoyée</b>${helpCount(a)!==null?` à ${helpCount(a)} personne${helpCount(a)>1?"s":""}`:""}${a.place?` (${esc(a.place)})`:""}`:`<b>${esc(helpWho(a))}</b> ${urg?"demande de l'aide en urgence":"a besoin d'un coup de main"}${a.place?` · ${esc(a.place)}`:""}`} — ${coming.length?`en route : <b>${esc(coming.join(", "))}</b>`:"personne n'a encore répondu"}</span>
+      <span class="labbtns">${!mine&&!S.help.resp.some(r=>r.alert_id===a.id&&r.user_id===S.me.id)?`<button type="button" class="btn helpgo" data-hbgo="${a.id}">J'arrive</button>`:""}<button type="button" class="btn ghost" data-hbok="${a.id}">Situation réglée</button></span></div>`; }).join("");
+}
+function bindHelpBar(){
+  document.querySelectorAll("[data-hbgo]").forEach(b=>b.onclick=()=>helpRespond(+b.dataset.hbgo,b));
+  document.querySelectorAll("[data-hbok]").forEach(b=>b.onclick=()=>helpResolve(+b.dataset.hbok,b));
+}
+// fenêtre pour envoyer une demande
+async function helpAskDialog(mode){
+  if(S.help.ok===false){ toast("Cette fonction nécessite la migration 105 dans Supabase."); return; }
+  const v=document.createElement("div"); v.className="modal tmdlg"; v.setAttribute("role","dialog"); v.setAttribute("aria-modal","true"); v.setAttribute("aria-label","Demander de l'aide");
+  const phones=S.help.phone?[...S.help.phone].map(staffName).sort():null;
+  v.innerHTML=`<div class="mbox helpask"><h2>🆘 Demander de l'aide</h2>
+    <label class="fld">Où êtes-vous ?<input type="text" id="help-place" maxlength="60" value="${esc(helpPlace())}" placeholder="Ex. Bureau 3, salle d'attente"></label>
+    <div class="helpchoices"><button type="button" class="btn helpurg" data-hlvl="urgence">🔴 Urgence — venez vite</button>
+    <p class="hint helpnote">Toute l'équipe présente. S'affiche sur les ordinateurs où l'app est ouverte${phones?(phones.length?`, et sur le GSM de : ${esc(phones.join(", "))}`:" (aucun GSM autorisé)"):""}.</p>
+    <button type="button" class="btn helpmain" data-hmain>🟠 Besoin d'un coup de main…</button></div>
+    <div id="help-pick" hidden></div>
+    <p class="hint">Raccourci discret sur ordinateur : <b>Ctrl + Alt + A</b> (Ctrl + Option + A sur Mac) envoie une urgence sans rien afficher. Danger grave : appelez aussi le 101 ou le 112.</p>
+    <div class="btnrow"><button type="button" class="btn ghost" data-no>Annuler</button>${isAdmin()&&S.help.phone?`<button type="button" class="linkbtn" data-hphone>Réglages : urgences sur GSM</button>`:""}</div></div>`;
+  document.body.appendChild(v);
+  const close=()=>v.remove(), place=()=>v.querySelector("#help-place").value;
+  v.querySelector("[data-no]").onclick=close; v.onclick=e=>{ if(e.target===v) close(); };
+  v.querySelector("[data-hlvl]").onclick=async e=>{ const b=e.currentTarget; b.disabled=true; if(await helpSend("urgence",place())) close(); else b.disabled=false; };
+  const hp=v.querySelector("[data-hphone]"); if(hp) hp.onclick=()=>{ close(); helpPhoneDialog(); };
+  const openPick=async()=>{
+    const box=v.querySelector("#help-pick"); box.hidden=false; box.innerHTML=`<p class="hint">Chargement…</p>`;
+    const {data,error}=await sb.rpc("help_candidates");
+    let C=error?(S.team||[]).filter(t=>t.id!==S.me.id&&t.status==="active"&&t.role!=="patient").map(t=>({user_id:t.id,name:staffName(t.id),role:t.role,away:false})):(data||[]);
+    const pick=new Set(C.filter(c=>!c.away).map(c=>c.user_id));
+    const draw=()=>{ box.innerHTML=`<p class="labh">Qui prévenir ?</p><div class="hquick"><button type="button" class="linkbtn" data-hq="all">Tout le monde</button><button type="button" class="linkbtn" data-hq="secretariat">Secrétariat</button><button type="button" class="linkbtn" data-hq="provider">Prestataires</button><button type="button" class="linkbtn" data-hq="none">Personne</button></div>
+      <div class="labpicks hpicks">${C.map(c=>`<label class="labpick${c.away?" away":""}"><input type="checkbox" data-hp="${c.user_id}"${pick.has(c.user_id)?" checked":""}><b>${esc(c.name)}</b><small>${c.away?"🌴 absent":ROLE_LABEL[c.role]||""}</small></label>`).join("")}</div>
+      <button type="button" class="btn helpmain" data-hsend${pick.size?"":" disabled"}>🟠 Prévenir ${pick.size} personne${pick.size>1?"s":""}</button>`;
+      box.querySelectorAll("[data-hp]").forEach(c=>c.onchange=()=>{ c.checked?pick.add(c.dataset.hp):pick.delete(c.dataset.hp); draw(); });
+      box.querySelectorAll("[data-hq]").forEach(q=>q.onclick=()=>{ const k=q.dataset.hq; pick.clear(); C.forEach(c=>{ if(k==="all"&&!c.away) pick.add(c.user_id); else if(k==="secretariat"&&["secretariat","gestion"].includes(c.role)&&!c.away) pick.add(c.user_id); else if(k==="provider"&&["provider","admin"].includes(c.role)&&!c.away) pick.add(c.user_id); }); draw(); });
+      box.querySelector("[data-hsend]").onclick=async e=>{ const b=e.currentTarget; b.disabled=true; if(await helpSend("main",place(),false,error?null:[...pick])) close(); else b.disabled=false; }; };
+    draw(); v.querySelector("[data-hmain]").hidden=true; };
+  v.querySelector("[data-hmain]").onclick=openPick;
+  if(mode==="main") openPick(); else setTimeout(()=>{ const i=v.querySelector("#help-place"); if(i) i.focus(); },50);
+}
+// admin : qui reçoit les urgences sur son GSM
+function helpPhoneDialog(){
+  const C=(S.team||[]).filter(t=>t.status==="active"&&t.role!=="patient").sort((a,b)=>staffName(a.id).localeCompare(staffName(b.id)));
+  const v=document.createElement("div"); v.className="modal tmdlg"; v.setAttribute("role","dialog"); v.setAttribute("aria-modal","true"); v.setAttribute("aria-label","Urgences sur GSM");
+  v.innerHTML=`<div class="mbox helpask"><h2>📱 Urgences sur GSM</h2><p class="hint">Les personnes cochées reçoivent les alertes « Urgence » aussi sur leur téléphone, même hors du centre. Les autres ne les voient que sur un ordinateur où l'app est ouverte. Les « coups de main » arrivent toujours sur le téléphone des personnes choisies.</p>
+    <div class="labpicks">${C.map(t=>`<label class="labpick"><input type="checkbox" data-ph="${t.id}"${S.help.phone.has(t.id)?" checked":""}><b>${esc(staffName(t.id))}</b><small>${ROLE_LABEL[t.role]||""}</small></label>`).join("")}</div>
+    <div class="btnrow"><button type="button" class="btn" data-no>Fermer</button></div></div>`;
+  document.body.appendChild(v);
+  v.querySelector("[data-no]").onclick=()=>v.remove();
+  v.querySelectorAll("[data-ph]").forEach(c=>c.onchange=async()=>{ c.disabled=true; const {error}=await sb.rpc("help_set_phone",{p_user:c.dataset.ph,p_on:c.checked});
+    if(error){ toast(error.message||"Échec"); c.checked=!c.checked; } else { c.checked?S.help.phone.add(c.dataset.ph):S.help.phone.delete(c.dataset.ph); } c.disabled=false; });
+}
+// raccourci clavier discret
+document.addEventListener("keydown",e=>{
+  if(!(e.ctrlKey&&e.altKey&&(e.code==="KeyA"||e.key==="a"||e.key==="A"))) return;
+  if(!S.me||S.me.role==="patient"||S.me.status!=="active"||S.mfa) return;
+  e.preventDefault(); helpSend("urgence",helpPlace(),true);
+});
+
 /* ---------- Bande flottante (ordinateur, Chrome / Edge) : ce qui est à traiter, par-dessus les autres programmes ----------
    Utilise la fenêtre « Picture-in-Picture » de document : toujours au premier plan, déplaçable et redimensionnable.
    Elle se ferme avec l'app (la fenêtre de l'app peut rester réduite). Rien n'est stocké : elle lit les données déjà chargées. */
@@ -1533,6 +1659,7 @@ const STRIP_CSS=`*{box-sizing:border-box}html,body{margin:0;height:100%}body{fon
 .hide .it .n b{filter:blur(5px)}.empty{padding:14px 8px;text-align:center;color:#6b6252}.empty b{display:block;font-size:15px;margin-bottom:4px;color:#2e7d32}
 .more{display:block;width:100%;background:none;border:0;color:#1e63c6;font:inherit;font-size:12px;padding:4px;cursor:pointer}
 .slab{flex:none;background:#c62828;color:#fff;padding:7px 8px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12.5px}.slab b{flex:1;min-width:140px}.slab span{display:flex;gap:5px}.slab button{border:0;border-radius:6px;padding:4px 9px;font:inherit;font-size:12px;cursor:pointer;background:#fff;color:#c62828;font-weight:700}.slab button+button{background:rgba(255,255,255,.2);color:#fff}
+.slab.main{background:#e07b00}.shm{flex:none;display:flex;flex-direction:column;gap:5px;padding:8px;background:#fff3f2;border-bottom:1px solid #f3b8b3}.shm b{font-size:12px}.shm button{border:0;border-radius:7px;padding:7px;font:inherit;font-weight:700;cursor:pointer;background:#e07b00;color:#fff}.shm button.u{background:#c62828}.shm button.x{background:#eee;color:#333;font-weight:400}
 @media (max-height:110px){.ls{display:none}.cnt{padding:5px 8px}}
 .hc{display:none;gap:4px}.hc span{background:rgba(255,255,255,.16);border-radius:99px;padding:1px 7px;font-size:12px;white-space:nowrap}.hc span.hot{background:#c62828}
 @media (max-height:70px){.cnt{display:none}.hc{display:flex}.sh{height:100%}}`;
@@ -1557,9 +1684,11 @@ function stripHTML(){
   if(D.threads.length) ls+=`<p class="gh">Messages</p>${D.threads.map(x=>`<button class="it" style="--c:#2b3a4a" data-thread="${x.t.id}"><span class="n"><b>${esc(tTitle(x.t))}</b><small>${x.n} nouveau${x.n>1?"x":""} message${x.n>1?"s":""}</small></span></button>`).join("")}`;
   if(D.cases.length) ls+=`<p class="gh">Discussions de cas</p>${D.cases.map(c=>`<button class="it" style="--c:#7b3fb5" data-case="${c.id}"><span class="n"><b>${esc(c.title||"Discussion")}</b><small>Nouveau message</small></span></button>`).join("")}`;
   const chips=total?[D.reqs.length?`<span${D.late?' class="hot"':""}>📥 ${D.reqs.length}${D.late?` · ${D.late} 🔴`:""}</span>`:"",nT?`<span>💬 ${nT}</span>`:"",D.cases.length?`<span>🩺 ${D.cases.length}</span>`:""].join(""):`<span class="ok">✓ Rien à traiter</span>`;
+  const help=(S.help.alerts||[]).filter(a=>a.sender===S.me.id||helpIsTarget(a)).map(a=>{ const mine=a.sender===S.me.id, urg=a.level==="urgence", c=helpComing(a), done=S.help.resp.some(r=>r.alert_id===a.id&&r.user_id===S.me.id);
+    return `<div class="slab${urg?"":" main"}">${urg?"🔴":"🟠"} <b>${mine?"Votre alerte":esc(helpWho(a))}${a.place?` · ${esc(a.place)}`:""}${c.length?` — en route : ${esc(c.join(", "))}`:""}</b><span>${!mine&&!done?`<button data-shgo="${a.id}">J'arrive</button>`:""}<button data-shok="${a.id}">Réglé</button></span></div>`; }).join("");
   const lab=labPending()?`<div class="slab">🧪 <b>Laboratoire : prélèvements ?</b><span><button data-striplab="oui">Oui, j'arrive</button><button data-striplab="non">Non</button></span></div>`:"";
-  return `<div class="sh"><img src="logo.png" alt=""><b>${total?total+" à traiter":"CMPL"}</b><span class="hc">${total?chips.replace(/ class="ok"/,""):""}</span><button data-hide title="Flouter les noms (patient devant l'écran)">${STRIP.hide?"👁 Afficher":"🙈 Masquer"}</button><button data-go="app" title="Ouvrir l'app">↗</button></div>
-    ${lab}<div class="cnt">${chips}</div><div class="ls">${ls||`<div class="empty"><b>Tout est traité 🎉</b>Les nouvelles demandes apparaîtront ici.</div>`}</div>`;
+  return `<div class="sh"><img src="logo.png" alt=""><b>${total?total+" à traiter":"CMPL"}</b><span class="hc">${total?chips.replace(/ class="ok"/,""):""}</span><button data-shelp title="Demander de l'aide à l'équipe">🆘</button><button data-hide title="Flouter les noms (patient devant l'écran)">${STRIP.hide?"👁 Afficher":"🙈 Masquer"}</button><button data-go="app" title="Ouvrir l'app">↗</button></div>
+    ${help}${lab}<div class="cnt">${chips}</div><div class="ls">${ls||`<div class="empty"><b>Tout est traité 🎉</b>Les nouvelles demandes apparaîtront ici.</div>`}</div>`;
 }
 function stripGo(fn){
   lastAct=Date.now(); markActive();
@@ -1572,10 +1701,20 @@ function stripRender(){
   const q=s=>d.querySelectorAll(s);
   q("[data-hide]").forEach(b=>b.onclick=()=>{ STRIP.hide=!STRIP.hide; try{ localStorage.setItem("cmpl_strip_hide",STRIP.hide?"1":"0"); }catch(e){} stripRender(); });
   q("[data-striplab]").forEach(b=>b.onclick=()=>{ lastAct=Date.now(); labAnswer(b.dataset.striplab,b); });
+  q("[data-shgo]").forEach(b=>b.onclick=()=>{ lastAct=Date.now(); helpRespond(+b.dataset.shgo,b); });
+  q("[data-shok]").forEach(b=>b.onclick=()=>{ lastAct=Date.now(); helpResolve(+b.dataset.shok,b); });
+  q("[data-shelp]").forEach(b=>b.onclick=()=>{ lastAct=Date.now(); stripHelpMenu(); });
   q("[data-go]").forEach(b=>b.onclick=()=>stripGo(()=>{ if(b.dataset.go==="inbox"&&S.me){ S.cscreen="inbox"; S.archive=false; S.scope="all"; S.iq=""; S.itype="all"; render(); } }));
   q("[data-req]").forEach(b=>b.onclick=()=>stripGo(()=>{ const id=+b.dataset.req; clearPend(); S.cscreen="inbox"; S.archive=false; S.scope="all"; S.iq=""; S.itype="all"; S.short=false; S.sel=id; render(); scrollTo(0,0); }));
   q("[data-thread]").forEach(b=>b.onclick=()=>stripGo(()=>{ const id=+b.dataset.thread; S.cscreen="messages"; render(); const x=document.querySelector(`[data-thread="${id}"]`); if(x) x.click(); }));
   q("[data-case]").forEach(b=>b.onclick=()=>stripGo(()=>{ const id=b.dataset.case; S.cscreen="cases"; render(); const x=document.querySelector(`[data-caseopen="${id}"]`); if(x) x.click(); }));
+}
+function stripHelpMenu(){
+  const w=STRIP.win; if(!w) return; const d=w.document; if(d.getElementById("shm")){ d.getElementById("shm").remove(); return; }
+  const m=d.createElement("div"); m.id="shm"; m.className="shm";
+  m.innerHTML=`<b>Demander de l'aide${helpPlace()?` · ${esc(helpPlace())}`:""}</b><button data-sl="urgence" class="u">🔴 Urgence — venez vite</button><button data-sl="main">🟠 Coup de main (choisir…)</button><button data-sl="x" class="x">Annuler</button>`;
+  d.body.insertBefore(m,d.body.children[1]||null);
+  m.querySelectorAll("[data-sl]").forEach(b=>b.onclick=()=>{ m.remove(); if(b.dataset.sl==="urgence") helpSend("urgence",helpPlace()); else if(b.dataset.sl==="main"){ try{ window.focus(); }catch(e){} helpAskDialog("main"); } });
 }
 function stripSync(){ if(!STRIP.win) return; clearTimeout(STRIP.timer); STRIP.timer=setTimeout(stripRender,150); }
 async function stripOpen(){
@@ -1589,6 +1728,7 @@ async function stripOpen(){
     const base=d.createElement("base"); base.href=location.href; d.head.prepend(base);
     w.addEventListener("pagehide",()=>{ STRIP.win=null; if(S.me) render(); });
     ["pointerdown","keydown"].forEach(ev=>w.addEventListener(ev,()=>{ lastAct=Date.now(); },{passive:true}));
+    w.addEventListener("keydown",e=>{ if(e.ctrlKey&&e.altKey&&(e.code==="KeyA"||e.key==="a"||e.key==="A")){ e.preventDefault(); helpSend("urgence",helpPlace(),true); } });
     stripRender(); render();
   }catch(e){ console.error(e); toast("La bande flottante n'a pas pu s'ouvrir."); }
 }
@@ -2491,7 +2631,7 @@ function patientReq(a){
    ===================================================================== */
 // Agenda Rosa des professionnels : chacun s'y connecte avec son propre compte Rosa
 const ROSA_PRO_URL="https://hp-calendar.rosa.be/";
-const APP_VERSION="20261209e";
+const APP_VERSION="20261209g";
 const versionHTML = () => `<p class="hint appver" translate="no">Version ${APP_VERSION}</p>`;
 const ROLE_LABEL={secretariat:"Secrétariat",provider:"Prestataire",admin:"Administrateur",gestion:"Administration",patient:"Patient"};
 const isDesk = () => S.me.role==="secretariat"||S.me.role==="admin";
@@ -2503,6 +2643,7 @@ const canPub = () => isDesk()||isGestion();
 /* ----- navigation de l'équipe : 3 onglets + « Écrire » + menu de la photo -----
    Ordinateur : onglets en haut. Téléphone : barre en bas (comme les apps habituelles). */
 const SI={
+ sos:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 2 20h20L12 2Z"/><path d="M12 9v5"/><path d="M12 17.5v.01"/></svg>',
  tube:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 2v17.5a2.5 2.5 0 0 1-5 0V2"/><path d="M8.5 2h7"/><path d="M9.5 13h5"/></svg>',
  mega:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11v3a1 1 0 0 0 1 1h3l5 4V6L7 10H4a1 1 0 0 0-1 1Z"/><path d="M16 8.5a5 5 0 0 1 0 7"/><path d="M19 6a8.5 8.5 0 0 1 0 12"/></svg>',
  inbox:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>',
@@ -4928,7 +5069,7 @@ function renderStaff(a){
   if(S.cscreen==="binder"){ S.cscreen="directory"; S.dirTab="binder"; }  // le classeur fait partie de l'annuaire
   const sc=S.cscreen;
   const nav=staffNavHTML(sc);
-  let body=labBarHTML()+(S.shareFile?`<div class="sharebar">📎 <b>${esc(S.shareFile.name)}</b> sera joint à la prochaine conversation que vous ouvrez.<button type="button" class="linkbtn" id="sh-cancel">Annuler</button></div>`:"");
+  let body=helpBarHTML()+labBarHTML()+(S.shareFile?`<div class="sharebar">📎 <b>${esc(S.shareFile.name)}</b> sera joint à la prochaine conversation que vous ouvrez.<button type="button" class="linkbtn" id="sh-cancel">Annuler</button></div>`:"");
   if(sc==="dash") body+=dashHTML(); else if(sc==="pfile") body+=pfileHTML(); else if(sc==="visits") body+=visitsHTML(); else if(sc==="handovers") body+=handoversHTML(); else if(sc==="rooms") body+=roomsHTML(); else if(sc==="checklists") body+=checklistsHTML(); else if(sc==="cases") body+=casesHTML(); else if(sc==="meetings") body+=meetingsHTML(); else if(sc==="pause") body+=pauseHTML(); else if(sc==="polls") body+=pollsHTML(); else if(sc==="directory") body+=directoryHTML(); else if(sc==="stats"&&isAdmin()) body+=statsHTML(); else if(sc==="journal"&&isAdmin()) body+=journalHTML(); else if(sc==="compose") body+=composeHTML(); else if(sc==="inventory") body+=inventoryHTML(); else if(sc==="equip") body+=equipHTML(); else if(sc==="labo"&&canLab()) body+=laboHTML(); else if(sc==="tasks") body+=tasksHTML(); else if(sc==="accounts") body+=accountsHTML(); else if(sc==="news") body+=newsAdminHTML(); else if(sc==="team") body+=teamHTML(); else if(sc==="settings") body+=settingsHTML(); else if(sc==="help") body+=staffHelpHTML(); else if(sc==="leaves") body+=leavesHTML(); else if(sc==="patients") body+=patientsHTML(); else if(sc==="messages") body+=teamHTML2(); else if(sc==="templates") body+=templatesHTML(); else if(sc==="binder") body+=binderHTML(); else if(sc==="desk") body+=deskHTML(); else if(sc==="waitlist") body+=waitlistHTML(); else if(sc==="fiches") body+=fichesHTML(); else if(sc==="infos") body+=infosHTML(); else if(sc==="feedback"&&isAdmin()) body+=feedbackHTML(); else if(sc==="annonces"&&isAdmin()) body+=annoncesHTML(); else if(sc==="hours"&&canOffice()) body+=hoursHTML(); else if(sc==="cash"&&canOffice()) body+=cashHTML(); else body+=inboxHTML();
   document.body.classList.add("hasbar","sidenav"); document.body.classList.remove("ddopen");
   a.innerHTML=nav+(sc==="dash"?"":urgBannerHTML()+annBannerHTML())+(sc==="inbox"||sc==="messages"?bdayBannerHTML():"")+body;
@@ -4949,6 +5090,7 @@ function renderStaff(a){
   $$("[data-cs]").forEach(b=>b.onclick=()=>{ closeDD(); if(CREC&&b.dataset.cs!=="compose") composeRecStop(false); if("mtgo" in b.dataset) S.mtGroup=b.dataset.mtgo?+b.dataset.mtgo:null; S.cscreen=b.dataset.cs; render(); window.scrollTo(0,0); });
   const shc=$("#sh-cancel"); if(shc) shc.onclick=()=>{ S.shareFile=null; render(); };
   document.querySelectorAll("[data-labbar]").forEach(b=>b.onclick=()=>labAnswer(b.dataset.labbar,b));
+  bindHelpBar();
   if(sc==="dash") bindDash(); else if(sc==="pfile") bindPfile(); else if(sc==="visits") bindVisits(); else if(sc==="handovers") bindHandovers(); else if(sc==="rooms") bindRooms(); else if(sc==="checklists") bindChecklists(); else if(sc==="cases") bindCases(); else if(sc==="meetings") bindMeetings(); else if(sc==="pause") bindPause(); else if(sc==="polls") bindPolls(); else if(sc==="directory") bindDirectory(); else if(sc==="stats"&&isAdmin()) bindStats(); else if(sc==="journal"&&isAdmin()) bindJournal(); else if(sc==="compose") bindCompose(); else if(sc==="inventory") bindInventory(); else if(sc==="equip") bindEquip(); else if(sc==="labo"&&canLab()) bindLabo(); else if(sc==="tasks") bindTasks(); else if(sc==="accounts") bindAccounts(); else if(sc==="news") bindNewsAdmin(); else if(sc==="team") bindTeam(); else if(sc==="settings") bindSettings(); else if(sc==="help"||sc==="leaves") {} else if(sc==="patients") bindPatients(); else if(sc==="messages") bindTeam2(); else if(sc==="templates") bindTemplates(); else if(sc==="binder") bindBinder(); else if(sc==="desk") bindDesk(); else if(sc==="waitlist"){ if(S.waitlist) bindWaitlist(); } else if(sc==="fiches") bindFiches(); else if(sc==="infos") bindInfos(); else if(sc==="feedback"&&isAdmin()) bindFeedback(); else if(sc==="annonces"&&isAdmin()) bindAnnonces(); else if(sc==="hours"&&canOffice()) bindHours(); else if(sc==="cash"&&canOffice()) bindCash(); else bindInbox();
 }
 
@@ -7163,14 +7305,14 @@ function staffNavHTML(sc){
      <hr><button role="menuitem" class="ddi" id="logout">${SI.out}<span>Se déconnecter</span></button></div>`;
   // « Plus » sur téléphone : tout, rangé par rubriques
   const more=`<div class="dd ddmore" id="dd-more" hidden role="menu" aria-label="Toutes les rubriques">${G.map(g=>`<p class="ddsec">${g.h}</p>${g.it.filter(x=>!["inbox","messages","compose"].includes(x.cs)).map(ddItem).join("")}`).join("")}
-     <hr>${rosaBtn("ddi ddrosa")}</div>`;
+     <hr><button role="menuitem" class="ddi shelp" data-helpask>${SI.sos}<span>Demander de l'aide</span></button>${rosaBtn("ddi ddrosa")}</div>`;
   const inMore=G.some(g=>g.it.some(x=>x.cs===sc&&!["inbox","messages","compose","tasks"].includes(x.cs)));
   const nMore=G.reduce((t,g)=>t+g.it.filter(x=>!["inbox","messages","compose","tasks"].includes(x.cs)).reduce((u,x)=>u+(x.n||0),0),0);
   return `<aside class="sside" aria-label="Navigation de l'équipe">
     <div class="sshead">${BRAND}</div>
     <div class="ssrow"><button type="button" class="ssearch" data-search>${SI.search}<span>Rechercher</span><kbd>${/Mac/.test(navigator.platform)?"⌘":"Ctrl"} K</kbd></button><button type="button" class="svoice" data-voice aria-label="Commande vocale" title="Commande vocale">${IC.mic}</button></div>
     <nav class="sgroups">${G.map(g=>`<p class="sgh">${g.h}</p>${g.it.map(item).join("")}`).join("")}</nav>
-    <div class="sfoot">${rosaBtn("sitem srosa2")}${stripOK()?`<button type="button" class="sitem srosa2" data-strip aria-pressed="${!!STRIP.win}">${SI.inbox}<span>${STRIP.win?"Fermer la bande flottante":"Bande flottante"}</span></button>`:""}${availBtnHTML()}
+    <div class="sfoot"><button type="button" class="sitem shelp" data-helpask>${SI.sos}<span>Demander de l'aide</span></button>${rosaBtn("sitem srosa2")}${stripOK()?`<button type="button" class="sitem srosa2" data-strip aria-pressed="${!!STRIP.win}">${SI.inbox}<span>${STRIP.win?"Fermer la bande flottante":"Bande flottante"}</span></button>`:""}${availBtnHTML()}
      <button type="button" class="sme" data-dd="dd-me" aria-current="${ME_SCREENS.includes(sc)?"page":"false"}" aria-haspopup="true">${av}<span><b>${who}</b><small>${ROLE_LABEL[S.me.role]}</small></span></button></div>
    </aside>
    <header class="top stop"><button type="button" class="brandbtn" data-cs="dash" aria-label="Tableau de bord" aria-current="${sc==="dash"?"page":"false"}">${BRAND}</button><div class="sact">
@@ -7564,6 +7706,7 @@ function openSearch(){
 document.addEventListener("keydown",e=>{ if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"&&S.me&&S.me.status==="active"){ e.preventDefault(); openSearch(); } });
 document.addEventListener("click",e=>{ if(e.target.closest("[data-cs-help]")){ S.screen="help"; render(); scrollTo(0,0); return; } const b=e.target.closest("[data-search]"); if(b){ e.preventDefault(); openSearch(); return; } const vb=e.target.closest("[data-voice]"); if(vb&&S.me&&S.me.role!=="patient"){ e.preventDefault(); openVoice(); return; }
   const r=e.target.closest("[data-rosa]"); if(r){ e.preventDefault(); openRosa(); return; }
+  if(e.target.closest("[data-helpask]")){ e.preventDefault(); const dd=document.getElementById("dd-more"); if(dd) dd.hidden=true; helpAskDialog(); return; }
   if(e.target.closest("[data-strip]")){ e.preventDefault(); if(STRIP.win&&!STRIP.win.closed){ stripClose(); render(); } else stripOpen(); } });
 
 /* ---------- dessins de profil ---------- */
@@ -8036,6 +8179,8 @@ function startRealtime(){
       .on("postgres_changes",{event:"*",schema:"public",table:"kudos"},()=>orgRt())
       .on("postgres_changes",{event:"*",schema:"public",table:"lab_rounds"},()=>{ if(S.me.role!=="patient") labRt(); })
       .on("postgres_changes",{event:"*",schema:"public",table:"lab_round_answers"},()=>{ if(S.me.role!=="patient") labRt(); })
+      .on("postgres_changes",{event:"*",schema:"public",table:"help_alerts"},()=>{ if(S.me.role!=="patient") helpRt(); })
+      .on("postgres_changes",{event:"*",schema:"public",table:"help_responses"},()=>{ if(S.me.role!=="patient") helpRt(); })
       .subscribe();
   }catch(e){ console.error(e); RT=null; }
 }

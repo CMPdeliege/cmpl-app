@@ -2394,3 +2394,28 @@ span.medit{font-style:italic}
 .labpick input{width:18px;height:18px;accent-color:#2e7d32}
 .labpick small{margin-left:auto;color:#7a705f}.labpick.away{opacity:.75}
 .laboth{margin:0 0 14px;max-width:640px}.laboth summary{cursor:pointer;color:var(--accent);margin-bottom:8px}
+
+/* Demander de l'aide */
+.sitem.shelp svg,.ddi.shelp svg{color:#c62828;opacity:1}
+.helppop{position:fixed;inset:0;z-index:10000;background:rgba(120,20,10,.55);display:flex;align-items:center;justify-content:center;padding:16px}
+.helppop.urg{background:rgba(160,0,0,.7);animation:helpflash 1s ease-in-out 3}
+@keyframes helpflash{50%{background:rgba(220,0,0,.85)}}
+.helpbox{background:#fff;border-radius:18px;max-width:440px;width:100%;padding:24px 22px 20px;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.4);border-top:8px solid #e07b00}
+.helppop.urg .helpbox{border-top-color:#c62828}
+.helpic{font-size:44px;line-height:1}
+.helpbox h2{margin:8px 0 6px;font-size:23px}.helppop.urg .helpbox h2{color:#c62828}
+.helpwho{font-size:18px;margin:0 0 4px}.helpwhen{color:#7a705f;margin:0 0 18px}
+.helpbox .labbtns .btn{flex:1;min-width:150px;font-size:17px;padding:13px}
+.btn.helpgo{background:#c62828;border-color:#c62828;color:#fff}
+.helpbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:#fff3e0;border:1px solid #f5c37a;color:#7a4300;border-radius:12px;padding:10px 14px;margin:0 0 12px}
+.helpbar.urg{background:#fdecea;border-color:#e57373;color:#8a1c14}
+.helpbar .labbtns{margin-left:auto}.helpbar .btn{padding:6px 12px}
+.helpask .fld input{width:100%}
+.helpchoices{display:grid;gap:10px;margin:14px 0}
+.helpchoices .btn{font-size:17px;padding:14px;color:#fff}
+.btn.helpurg{background:#c62828;border-color:#c62828}.btn.helpmain{background:#e07b00;border-color:#e07b00}
+
+.helpnote{margin:-4px 0 4px;font-size:12.5px}
+.hquick{display:flex;gap:14px;flex-wrap:wrap;margin:0 0 8px;font-size:13px}
+.hpicks{max-height:40vh;overflow:auto}
+#help-pick .btn.helpmain{width:100%;color:#fff;font-size:16px;padding:12px;margin-top:4px}
