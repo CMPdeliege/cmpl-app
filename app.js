@@ -1085,6 +1085,12 @@ async function refresh(){
     markActive();
     if(!lockDone){ lockDone=true; setTimeout(lockApp,0); }   // app rouverte avec une session encore valide : Face ID d'abord
   }
+  S.devCode=null;
+  if(S.me.status==="active"&&S.me.role==="patient"&&!S.devOk){
+    let r="ok"; try{ r=await devCheck(); }catch(e){ console.error(e); }
+    if(r==="code"){ S.devCode={at:Date.now()}; render(); return; }
+    S.devOk=true;
+  }
   if(S.me.status==="active"){ await Promise.all([S.me.role==="patient"?loadPatient():loadStaff(), loadAnns().catch(e=>console.error(e)), S.me.role!=="patient"?loadOrg().catch(e=>{ console.error(e); S.orgOk=false; S.orgLoaded=true; }):null]); }
   render();
   if(S.me.status==="active") startRealtime();
@@ -1295,6 +1301,49 @@ function bindTrustCard(){
   const add=$("#tr-add"); if(add) add.onclick=async()=>{ add.disabled=true; await afterMfa(true); S.trustList=null; render(); };
 }
 
+/* ---------- Patients : confirmation d'un nouvel appareil par code e-mail (migration 107) ---------- */
+function devToken(){ try{ let t=localStorage.getItem("cmpl_dev"); if(!t||t.length<32){ const b=new Uint8Array(24); crypto.getRandomValues(b); t=[...b].map(x=>x.toString(16).padStart(2,"0")).join(""); localStorage.setItem("cmpl_dev",t); } return t; }catch(e){ return null; } }
+function devLabel(){ const u=navigator.userAgent||""; const os=/iPhone/.test(u)?"iPhone":/iPad/.test(u)?"iPad":/Android/.test(u)?"Android":/Windows/.test(u)?"Windows":/Mac OS X|Macintosh/.test(u)?"Mac":/Linux/.test(u)?"Linux":"appareil";
+  const br=IS_NATIVE?"app CMPL":/Edg\//.test(u)?"Edge":/OPR\//.test(u)?"Opera":/Firefox\//.test(u)?"Firefox":/Chrome\//.test(u)?"Chrome":/Safari\//.test(u)?"Safari":"navigateur";
+  return `${br} - ${os}`; }
+async function devCheck(){
+  const t=devToken(); if(!t) return "ok";
+  const {data,error}=await sb.rpc("device_check",{p_device:t,p_label:devLabel()});
+  if(error){ if(/device_check|function|schema cache/i.test(error.message||"")) return "ok"; throw error; }   // migration 107 pas encore faite
+  return data==="code"?"code":"ok";
+}
+function renderDevCode(a){
+  if(a.dataset.view==="devcode"&&$("#dev-go")) return;
+  a.dataset.view="devcode"; a.className="wrap";
+  let mail=""; try{ mail=S.session?.user?.email||""; }catch(e){}
+  const masked=mail.replace(/^(.)(.*)(.@.*)$/,(m,a1,b,c)=>a1+"•".repeat(Math.min(b.length,6))+c);
+  a.innerHTML=`<div class="top">${BRAND}<button class="iconbtn" id="logout" aria-label="Se déconnecter">${IC.user}</button></div>
+  <div class="auth"><h1>Confirmez ce nouvel appareil</h1>
+  <p class="sub" style="margin:0">Pour protéger vos données, nous avons envoyé un code à 6 chiffres à votre adresse e-mail :</p>
+  ${masked?`<p class="sub" style="margin:4px 0 0"><b translate="no">${esc(masked)}</b></p>`:""}
+  <p class="sub" style="margin:4px 0 0">Il est valable 15 minutes. Cette étape n'est demandée qu'une fois par appareil.</p>
+  <div class="form">
+   <label class="fld" for="dev-code">Code reçu par e-mail<input id="dev-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456"></label>
+   <div id="dev-msg"></div>
+   <button class="btn full" id="dev-go">Valider</button>
+   <button class="btn ghost full" id="dev-again">Renvoyer un code</button>
+  </div>
+  <p class="hint">Rien reçu ? Regardez dans vos courriers indésirables. Vous n'avez plus accès à cette adresse e-mail ? Appelez le secrétariat au 02 781 18 75.</p>
+  <p class="hint">Ce n'est pas vous qui essayez de vous connecter ? Changez votre mot de passe.</p></div>`;
+  $("#logout").onclick=()=>logout();
+  const msg=(t,ok)=>$("#dev-msg").innerHTML=`<div class="${ok?"okmsg":"err"}">${esc(t)}</div>`;
+  const go=async()=>{ const b=$("#dev-go"), c=($("#dev-code").value||"").replace(/\D/g,"");
+    if(c.length!==6){ msg("Entrez les 6 chiffres du code."); return; }
+    b.disabled=true; const {data,error}=await sb.rpc("device_verify",{p_device:devToken(),p_code:c,p_label:devLabel()}); b.disabled=false;
+    if(error){ msg(error.message||"Le code n'a pas pu être vérifié."); return; }
+    if(!data){ msg("Code incorrect. Vérifiez les chiffres et réessayez."); $("#dev-code").select(); return; }
+    S.devCode=null; S.devOk=true; toast("Appareil confirmé"); a.dataset.view=""; await refresh(); };
+  $("#dev-go").onclick=go;
+  $("#dev-code").addEventListener("input",e=>{ const v=e.target.value.replace(/\D/g,""); if(v!==e.target.value) e.target.value=v; if(v.length===6) go(); });
+  $("#dev-code").addEventListener("keydown",e=>{ if(e.key==="Enter") go(); });
+  $("#dev-again").onclick=async e=>{ const b=e.currentTarget; b.disabled=true; try{ await devCheck(); msg("Un nouveau code a été envoyé (attendez une minute entre deux envois).",true); }catch(err){ msg("Le code n'a pas pu être envoyé. Réessayez dans un instant."); } setTimeout(()=>{ b.disabled=false; },60000); };
+  setTimeout(()=>{ const i=$("#dev-code"); if(i) i.focus(); },50);
+}
 function renderMfa(a){
   const enroll=!S.mfa.hasFactor;
   // déjà affiché : ne pas recréer (sinon le code QR déjà scanné serait remplacé par un nouveau)
@@ -1854,6 +1903,7 @@ function draw(){
   if(S.me.status==="pending") return renderPending(a);
   if(S.me.status==="blocked") return renderBlocked(a);
   if(S.mfa) return renderMfa(a);
+  if(S.devCode) return renderDevCode(a);
   if(S.me.role==="patient") return renderPatient(a);
   return renderStaff(a);
 }
@@ -1993,7 +2043,7 @@ function renderBlocked(a){
   <div class="closed"><b>Compte non validé</b><span>Ce compte n'a pas pu être validé. Contactez le secrétariat au 02 781 18 75.</span></div>`;
   $("#logout").onclick=logout;
 }
-async function logout(reason){ if(typeof reason!=="string") await pushForget(); if(typeof reason!=="string") stripClose(); stopRealtime(); await sb.auth.signOut(); updateBadges(0); const keep=savedLang(); if(keep&&keep!==L) applyLang(keep); S.session=null; S.me=null; S.mfa=null; S.trustList=null; S.scope=null; S.iq=""; S.itype="all"; S.screen="home"; S.cscreen=matchMedia("(min-width:900px)").matches?"dash":"inbox"; try{ localStorage.removeItem("cmpl_last_active"); }catch(e){} render(); if(typeof reason==="string") toast(reason); }
+async function logout(reason){ S.devOk=false; S.devCode=null; if(typeof reason!=="string") await pushForget(); if(typeof reason!=="string") stripClose(); stopRealtime(); await sb.auth.signOut(); updateBadges(0); const keep=savedLang(); if(keep&&keep!==L) applyLang(keep); S.session=null; S.me=null; S.mfa=null; S.trustList=null; S.scope=null; S.iq=""; S.itype="all"; S.screen="home"; S.cscreen=matchMedia("(min-width:900px)").matches?"dash":"inbox"; try{ localStorage.removeItem("cmpl_last_active"); }catch(e){} render(); if(typeof reason==="string") toast(reason); }
 
 /* =====================================================================
    PATIENT
@@ -2631,7 +2681,7 @@ function patientReq(a){
    ===================================================================== */
 // Agenda Rosa des professionnels : chacun s'y connecte avec son propre compte Rosa
 const ROSA_PRO_URL="https://hp-calendar.rosa.be/";
-const APP_VERSION="20261209g";
+const APP_VERSION="20261209h";
 const versionHTML = () => `<p class="hint appver" translate="no">Version ${APP_VERSION}</p>`;
 const ROLE_LABEL={secretariat:"Secrétariat",provider:"Prestataire",admin:"Administrateur",gestion:"Administration",patient:"Patient"};
 const isDesk = () => S.me.role==="secretariat"||S.me.role==="admin";
