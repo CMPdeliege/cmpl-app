@@ -950,6 +950,19 @@ const patientName = id => { const p=S.profiles[id]; return p ? `${p.first_name||
 function extraContactsHTML(p){ const L=(p&&p.extra_contacts)||[]; if(!L.length&&!(p&&p.contact_note)) return "";
   return `<div class="xcontacts">${L.map(c=>`<span>${c.type==="personne"?`${esc(c.lien||"Contact")} : <b>${esc(c.nom||"")}</b>`:"Autre n°"} · <b>${esc(c.tel||"")}</b></span>`).join("")}${p.contact_note?`<span class="xnote">ℹ︎ ${esc(p.contact_note)}</span>`:""}</div>`; }
 const kidName = id => { const c=S.children?.[id]; return c ? `${c.first_name} ${c.last_name}` : "Enfant"; };
+// équipe : parents qui gèrent le compte d'un enfant (migration 101), chargés à la demande
+S.guardians={};
+async function loadGuardians(ids){
+  const need=[...new Set(ids.filter(Boolean))].filter(id=>!S.guardians[id]); if(!need.length) return false;
+  need.forEach(id=>S.guardians[id]=[]);
+  try{ const {data,error}=await sb.rpc("child_guardians",{p_ids:need}); if(error) throw error;
+    for(const g of data||[]) (S.guardians[g.child_id]=S.guardians[g.child_id]||[]).push(`${g.first_name||""} ${g.last_name||""}`.trim()); }
+  catch(e){ console.warn("parents des enfants", e); }
+  return true; }
+const guardianNames = (cid,fallbackId) => { const g=(S.guardians[cid]||[]).filter(Boolean);
+  if(!g.length&&fallbackId) g.push(patientName(fallbackId));
+  return g.length>1 ? g.slice(0,-1).join(", ")+" et "+g[g.length-1] : (g[0]||"ses parents"); };
+const guardianPlural = cid => (S.guardians[cid]||[]).length>1;
 const reqName = r => r.child_id ? kidName(r.child_id) : patientName(r.patient_id);
 
 /* ---------- actualités ---------- */
@@ -1036,6 +1049,7 @@ async function loadStaff(){
   // enfants (demandes, tâches) et parents à afficher
   const kidIds=[...new Set([...S.reqs.map(r=>r.child_id),...(S.tasks||[]).map(t=>t.child_id)].filter(Boolean))].filter(id=>!S.children[id]);
   if(kidIds.length){ const {data}=await sb.from("children").select("id,first_name,last_name,birth_date,status,created_by").in("id",kidIds); for(const c of data||[]) S.children[c.id]=c; }
+  await loadGuardians(Object.keys(S.children||{}));
   const more=[...new Set([...(S.pendingKids||[]).map(c=>c.created_by),...(S.tasks||[]).map(t=>t.patient_id)].filter(Boolean))].filter(id=>!S.profiles[id]);
   if(more.length){ const {data}=await sb.from("profiles").select("id,first_name,last_name,birth_date,phone").in("id",more); for(const p of data||[]) S.profiles[p.id]=p; }
   await Promise.all([loadProviderAvatars(), loadAvatars([S.me.id, ...ids, ...S.team.map(t=>t.id)])]);
@@ -2361,7 +2375,7 @@ function patientReq(a){
    ===================================================================== */
 // Agenda Rosa des professionnels : chacun s'y connecte avec son propre compte Rosa
 const ROSA_PRO_URL="https://hp-calendar.rosa.be/";
-const APP_VERSION="20261208a";
+const APP_VERSION="20261209a";
 const versionHTML = () => `<p class="hint appver" translate="no">Version ${APP_VERSION}</p>`;
 const ROLE_LABEL={secretariat:"Secrétariat",provider:"Prestataire",admin:"Administrateur",gestion:"Administration",patient:"Patient"};
 const isDesk = () => S.me.role==="secretariat"||S.me.role==="admin";
@@ -3964,12 +3978,13 @@ async function fillPfPeeks(){
 
 function pfileHTML(){
   const {k,id}=S.pf||{}, p=pfPerson(k,id);
+  if(k==="c"&&!S.guardians[id]) loadGuardians([id]).then(ch=>{ if(ch&&S.pf&&S.pf.id===id) render(); });
   if(!p) return `<div class="chead"><div><h1>Page patient</h1></div></div><div class="empty">Chargement…</div>`;
   const i=S.pfInfo[k+":"+id], E=S.pfEdit, nm=pfName(k,id), age=pfAge(p.birth_date);
   const parent=k==="c"?S.profiles[p.created_by]:null;
   const reqs=(S.reqs||[]).filter(r=>!r.purged_at&&r.status!=="traite"&&(k==="p"?r.patient_id===id&&!r.child_id:k==="c"?r.child_id===id:false));
   const tasks=(S.tasks||[]).filter(t=>!t.done_at&&t[PF_COL[k]]===id);
-  const kind=k==="p"?`<span class="pftag ok">Compte dans l'app</span>`:k==="c"?`<span class="pftag">Enfant · via le compte de ${esc(parent?`${parent.first_name} ${parent.last_name}`:"ses parents")}</span>`:`<span class="pftag none">Sans compte dans l'app</span>`;
+  const kind=k==="p"?`<span class="pftag ok">Compte dans l'app</span>`:k==="c"?`<span class="pftag">👪 Compte enfant, géré par ${esc((S.guardians[id]||[]).length?guardianNames(id):(parent?`${parent.first_name} ${parent.last_name}`:"ses parents"))}</span>`:`<span class="pftag none">Sans compte dans l'app</span>`;
   const contactRow=c=>`<div class="pfc"><span class="pfrole">${esc(c.role||"Contact")}</span><div><b>${esc(c.name||"")}</b>${c.note?`<small>${esc(c.note)}</small>`:""}</div>
     <div class="pfcl">${c.phone?`<a href="${telHref(c.phone)}">📞 ${esc(c.phone)}</a>`:""}${c.email?`<a href="mailto:${esc(c.email)}">✉️ ${esc(c.email)}</a>`:""}</div></div>`;
   const addr=i?pfAddr(i):"";
@@ -4873,7 +4888,7 @@ function irowHTML(r){ const ms=msgsOf(r), last=ms[ms.length-1];
   const rx=r.type==="prescription"&&(r.request_items||[]).length?(r.request_items||[]).map(i=>i.label+(i.quantity>1?` ×${i.quantity}`:"")).join(", "):"";
   const prev=newPatientMsg(r)&&last?`« ${msgPreview(last)} »`:rx||summaryLine(r.answers);
   return `<button class="row irow${r.status!=="traite"&&awaitingStaff(r)&&(r.priority==="haute"||isLate(r))?" ihot":""}" data-sel="${r.id}" aria-current="${r.id===S.sel}"><div class="ic t-${r.type}" aria-hidden="true">${IEMO[r.type]||IC[r.type]}</div>
-   <div class="itx"><b>${esc(reqName(r))}</b>${r.child_id?` <span class="ipill no">enfant</span>`:""}<small>${TYPES[r.type].label}${prev?" · "+esc(prev):""}</small>${durHTML(r)}${teamOkHTML(r)}${S.scope==="all"?`<small class="iwho">${esc(reqWho(r))}</small>`:""}</div>
+   <div class="itx"><b>${esc(reqName(r))}</b>${r.child_id?` <span class="ipill no" title="Compte enfant, géré par ${esc(guardianNames(r.child_id,r.patient_id))}">enfant · géré par parent</span>`:""}<small>${TYPES[r.type].label}${prev?" · "+esc(prev):""}</small>${durHTML(r)}${teamOkHTML(r)}${S.scope==="all"?`<small class="iwho">${esc(reqWho(r))}</small>`:""}</div>
    <div class="iside">${dueTagI(r)}<small>${r.status==="traite"?fmt(r.closed_at):ms.length?fmt(last.created_at):"reçue "+fmt(r.created_at)}</small></div></button>`; }
 // regroupement par jour (liste longue) : on touche le jour pour voir ses demandes
 const dKey = d => { const x=new Date(d); return `${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,"0")}-${String(x.getDate()).padStart(2,"0")}`; };
@@ -4967,7 +4982,7 @@ function detailHTML(){
   const transferOpts=[`<option value="">Secrétariat</option>`,`<option value="__admin" ${r.queue==="administration"?"selected":""}>Administration</option>`,...S.providers.map(pv=>`<option value="${pv.id}" ${pv.id===r.provider_id?"selected":""}>${esc(P.label(pv))}</option>`)].join("");
   return `<div class="detail">
    <div class="dhead">${r.child_id?avatarHTML(null,reqName(r),52):avatarHTML(AV.get(r.patient_id),patientName(r.patient_id),52)}<div><h2>${esc(reqName(r))}</h2>
-    ${r.child_id?`<div class="pinfo"><span>Né(e) le <b>${fmtDate(S.children[r.child_id]?.birth_date)}</b></span><span>Enfant de <b>${esc(patientName(r.patient_id))}</b></span><span>Tél. parent <b>${esc(p.phone||"—")}</b></span></div>`
+    ${r.child_id?`<div class="pinfo"><span>Né(e) le <b>${fmtDate(S.children[r.child_id]?.birth_date)}</b></span><span class="kidmgr">👪 Compte enfant, géré par <b>${esc(guardianNames(r.child_id,r.patient_id))}</b></span><span>Tél. parent <b>${esc(p.phone||"—")}</b></span></div>`
     :`<div class="pinfo"><span>Né(e) le <b>${fmtDate(p.birth_date)}</b></span><span>Tél. <b>${esc(p.phone||"—")}</b></span></div>`}
     ${extraContactsHTML(p)}
     <div class="pfline">${r.child_id?pfBtn("c",r.child_id,"Page patient"):pfBtn("p",r.patient_id,"Page patient")}</div>${r.child_id?pfPeekHTML("c",r.child_id):pfPeekHTML("p",r.patient_id)}
@@ -4981,6 +4996,7 @@ function detailHTML(){
    ${items.some(i=>i.decision)?`<div class="itemlist">${items.filter(i=>i.decision).map(i=>`<div><span>${esc(i.label)}<small class="qty">${qtyText(i.quantity||1)}</small></span><span class="dtag ${i.decision==="accorde"?"ok":"no"}">${i.decision==="accorde"?"Accordé":"Refusé"}</span></div>`).join("")}</div>`:""}
    ${msgsOf(r).length||(r.request_updates||[]).length||r.purged_at||!open?chatHTML(r,"centre"):""}
    ${open?`${isRx?`<div class="rx"><p class="hint" style="margin:0">Décision par médicament</p>${todo.map(it=>`<div class="rxrow"><span>${esc(it.label)}<b class="qty">${qtyText(it.quantity||1)}</b></span><div class="decs"><button class="dec ok" aria-pressed="${dec[it.id]==="accorde"}" data-dec="${it.id}:accorde">Accorder</button><button class="dec no" aria-pressed="${dec[it.id]==="refuse"}" data-dec="${it.id}:refuse">Refuser</button></div></div>`).join("")}</div>`:""}
+   ${r.child_id?`<p class="kidnote">👪 Compte enfant : votre réponse sera lue par ${guardianPlural(r.child_id)?"ses parents":"son parent"}, ${esc(guardianNames(r.child_id,r.patient_id))}.</p>`:""}
    ${composerHTML("s"+r.id)}
    ${guidedReq(r)?`<div class="gstaff"><label class="chk2"><input type="checkbox" id="g-allow" ${S.drafts["ga"+r.id]!==false?"checked":""}> Le patient peut répondre à ce message</label>
     <span class="hint">${r.patient_can_reply?"✍️ Le patient peut actuellement écrire (jusqu'à votre prochain message). <button type=\"button\" class=\"linkbtn\" id=\"g-revoke\">Retirer</button>":"🔒 Réponses guidées : le patient ne peut pas écrire. Décochez la case si vous ne voulez pas qu'il réponde."}</span></div>`:""}

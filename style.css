@@ -2360,3 +2360,7 @@ span.medit{font-style:italic}
 .shopts .btn{justify-content:flex-start;text-align:left}
 .sharebar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:#fdf6e3;border:1px solid #ecd9a7;color:#6b4e00;border-radius:12px;padding:9px 12px;margin:0 0 12px;font-size:14px}
 .sharebar .linkbtn{margin-left:auto}
+
+/* compte enfant géré par les parents */
+.kidmgr b{color:#7b3fb5}
+.kidnote{margin:10px 0 6px;padding:7px 10px;border-radius:8px;background:#f3ecfa;color:#4d2a73;font-size:13.5px}
