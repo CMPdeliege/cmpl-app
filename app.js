@@ -2681,7 +2681,7 @@ function patientReq(a){
    ===================================================================== */
 // Agenda Rosa des professionnels : chacun s'y connecte avec son propre compte Rosa
 const ROSA_PRO_URL="https://hp-calendar.rosa.be/";
-const APP_VERSION="20261209i";
+const APP_VERSION="20261210a";
 const versionHTML = () => `<p class="hint appver" translate="no">Version ${APP_VERSION}</p>`;
 const ROLE_LABEL={secretariat:"Secrétariat",provider:"Prestataire",admin:"Administrateur",gestion:"Administration",patient:"Patient"};
 const isDesk = () => S.me.role==="secretariat"||S.me.role==="admin";
@@ -2799,7 +2799,8 @@ document.addEventListener("keydown",e=>{ if(e.key!=="Enter"&&e.key!==" ") return
 document.addEventListener("click",e=>{ if(!$(".dd:not([hidden])")) return; if(e.target.closest(".dd,[data-dd],#dd-centre-b,#dd-me-b")) return; closeDD(); });
 function leavesHTML(){
   const t=todayISO(), rows=(S.teamAbs||[]).slice().sort((x,y)=>(x.starts||"").localeCompare(y.starts||"")||(x.name||"").localeCompare(y.name||""));
-  const who=x=>esc(x.provider_id?provName(x.provider_id):(x.name||"—"))+` <small>· ${ROLE_LABEL[x.role]||""}</small>`;
+  const who=x=>{ const pr=x.provider_id?P.byId(x.provider_id):null;   // prestataire (admin compris) : sa spécialité plutôt que son rôle dans l'app
+    return esc(pr?pr.display_name:(x.name||"—"))+` <small>· ${esc(pr?.specialty||ROLE_LABEL[x.role]||"")}</small>`; };
   const when=x=>!x.ends?"En cours, sans date de retour":(x.starts<=t?`En cours, jusqu'au ${fmtDate(x.ends+"T12:00")} inclus`:`Du ${fmtDate(x.starts+"T12:00")} au ${fmtDate(x.ends+"T12:00")} inclus`);
   return `<div class="chead"><div><h1>Congés et absences</h1><p>Les congés programmés et les absences en cours de toute l'équipe. Chacun gère les siens dans Mon profil et notifications.</p></div></div>
   <div class="settings">${rows.length?`<section class="card"><ul class="leavelist">${rows.map(x=>`<li class="${x.starts<=t?"now":""}"><b>${who(x)}</b><span>${when(x)}${x.kind==="absence"?" · absence imprévue":""}</span>${x.forward_name?`<small>Notifications renvoyées vers ${esc(x.forward_name)}</small>`:""}</li>`).join("")}</ul></section>`:`<div class="empty">Aucun congé ni absence prévus.</div>`}
