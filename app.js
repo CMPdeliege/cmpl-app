@@ -1061,7 +1061,8 @@ async function loadStaff(){
   const kidIds=[...new Set([...S.reqs.map(r=>r.child_id),...(S.tasks||[]).map(t=>t.child_id)].filter(Boolean))].filter(id=>!S.children[id]);
   if(kidIds.length){ const {data}=await sb.from("children").select("id,first_name,last_name,birth_date,status,created_by").in("id",kidIds); for(const c of data||[]) S.children[c.id]=c; }
   await loadGuardians(Object.keys(S.children||{}));
-  await loadLab(); labPrev=S.lab.answers.map(x=>({...x})); setTimeout(labPopCheck,500);
+  await loadLab(); labPrev=S.lab.answers.map(x=>({...x}));
+  { const q=new URLSearchParams(location.search).get("prelevements"); if((q==="oui"||q==="non")&&labPending()){ history.replaceState(null,"",location.pathname); labAnswer(q); } else setTimeout(labPopCheck,500); }
   await loadHelp(); setTimeout(helpPopCheck,600);
   const more=[...new Set([...(S.pendingKids||[]).map(c=>c.created_by),...(S.tasks||[]).map(t=>t.patient_id)].filter(Boolean))].filter(id=>!S.profiles[id]);
   if(more.length){ const {data}=await sb.from("profiles").select("id,first_name,last_name,birth_date,phone").in("id",more); for(const p of data||[]) S.profiles[p.id]=p; }
@@ -1464,6 +1465,32 @@ function updateBadges(n=badgeCount()){
   try{ const sec=CAP().CMPLSecure; if(IS_NATIVE&&sec) sec.setBadge({count:n}).catch(()=>{}); }catch(e){}
   stripSync();
 }
+/* ---------- Sons et notifications système (ordinateur), même app réduite ---------- */
+let AUDIO=null;
+function audioCtx(){ try{ const C=window.AudioContext||window.webkitAudioContext; if(!C) return null; if(!AUDIO) AUDIO=new C(); if(AUDIO.state==="suspended") AUDIO.resume().catch(()=>{}); return AUDIO; }catch(e){ return null; } }
+// le navigateur n'autorise le son qu'après un premier geste : on « déverrouille » au premier clic
+["pointerdown","keydown"].forEach(ev=>document.addEventListener(ev,()=>{ audioCtx(); },{once:true,capture:true}));
+function chimeLab(){   // carillon propre au laboratoire : trois notes montantes, deux fois
+  const c=audioCtx(); if(!c) return; const t0=c.currentTime+0.05;
+  [[0,659],[0.22,880],[0.44,1319],[0.9,659],[1.12,880],[1.34,1319]].forEach(([dt,f])=>{
+    const o=c.createOscillator(), g=c.createGain(); o.type="sine"; o.frequency.value=f;
+    g.gain.setValueAtTime(0.0001,t0+dt); g.gain.exponentialRampToValueAtTime(0.25,t0+dt+0.02); g.gain.exponentialRampToValueAtTime(0.0001,t0+dt+0.6);
+    o.connect(g); g.connect(c.destination); o.start(t0+dt); o.stop(t0+dt+0.65); });
+}
+const appUnfocused = () => document.hidden || (typeof document.hasFocus==="function" && !document.hasFocus());
+async function sysNotify(title,body,tag,actions){
+  if(IS_NATIVE||!("Notification" in window)||Notification.permission!=="granted") return;
+  try{ const reg=await navigator.serviceWorker?.getRegistration?.();
+    if(reg&&reg.showNotification){ await reg.showNotification(title,{body,tag,renotify:true,requireInteraction:true,icon:"icon-192.png",actions:actions||undefined,data:{url:"./"}}); return; }
+    const n=new Notification(title,{body,tag,requireInteraction:true}); n.onclick=()=>{ try{ window.focus(); }catch(e){} n.close(); };
+  }catch(e){}
+}
+let titleBlink=0, titleOrig="";
+function blinkTitle(on,txt){ clearInterval(titleBlink); if(titleOrig) document.title=titleOrig;
+  if(!on) return; titleOrig=document.title; let k=0; titleBlink=setInterval(()=>{ document.title=(k++%2)?titleOrig:txt; },900); }
+// réponse choisie dans la notification système (bouton « Oui, j'arrive » / « Non »)
+try{ navigator.serviceWorker?.addEventListener("message",e=>{ const d=e.data||{}; if(d.type==="lab-answer"&&labPending()) labAnswer(d.answer); }); }catch(e){}
+
 /* ---------- Prélèvements : passage du laboratoire (migration 103) ----------
    L'accueil lance un passage ; chaque médecin généraliste répond « Oui, j'arrive » ou « Non » dans une fenêtre ;
    les réponses s'affichent en direct chez l'accueil. Aucune donnée de patient. */
@@ -1502,7 +1529,9 @@ async function labAnswer(ans,btn){
 }
 // fenêtre pour le médecin
 const labHidden=new Set();
-function labPopClose(){ const d=document.getElementById("labpop"); if(d) d.remove(); }
+let labChimeT=0;
+function labPopClose(){ const d=document.getElementById("labpop"); if(d) d.remove(); clearInterval(labChimeT); blinkTitle(false);
+  navigator.serviceWorker?.getRegistration?.().then(r=>r&&r.getNotifications&&r.getNotifications({tag:"cmpl-labo"}).then(L=>L.forEach(n=>n.close()))).catch(()=>{}); }
 function labPopCheck(){
   if(!labPending()||labHidden.has(S.lab.round.id)){ labPopClose(); return; }
   if(document.getElementById("labpop")) return;
@@ -1514,7 +1543,9 @@ function labPopCheck(){
   d.querySelectorAll("[data-lab]").forEach(b=>b.onclick=()=>labAnswer(b.dataset.lab,b));
   d.querySelector(".labhide").onclick=()=>{ labHidden.add(S.lab.round.id); labPopClose(); render(); };
   try{ navigator.vibrate&&navigator.vibrate([200,100,200]); }catch(e){}
-  try{ const C=window.AudioContext||window.webkitAudioContext; if(C){ const c=new C(), o=c.createOscillator(), g=c.createGain(); o.frequency.value=880; g.gain.value=0.08; o.connect(g); g.connect(c.destination); o.start(); setTimeout(()=>{ o.frequency.value=660; },180); setTimeout(()=>{ o.stop(); c.close(); },400); } }catch(e){}
+  chimeLab(); let rep=0; clearInterval(labChimeT); labChimeT=setInterval(()=>{ if(!labPending()||++rep>3){ clearInterval(labChimeT); return; } chimeLab(); },20000);
+  blinkTitle(true,"🧪 Laboratoire !");
+  if(appUnfocused()) sysNotify("🧪 Laboratoire – prélèvements ?","Avez-vous des prélèvements à déposer à l'accueil ?","cmpl-labo",[{action:"oui",title:"Oui, j'arrive"},{action:"non",title:"Non, pas de prélèvement"}]);
   setTimeout(()=>{ const b=d.querySelector(".labyes"); if(b) b.focus(); },50);
 }
 // bandeau (médecin qui a choisi « plus tard »)
@@ -1605,12 +1636,12 @@ async function helpResolve(id,btn){ if(btn) btn.disabled=true;
   await sb.rpc("help_alert_resolve",{p_id:id}); toast("✅ Situation réglée."); helpPopClose(); await loadHelp(); render(); stripSync(); }
 // fenêtre chez les collègues
 const helpSeen=new Set(); let helpBeep=0;
-function helpPopClose(){ const d=document.getElementById("helppop"); if(d) d.remove(); clearInterval(helpBeep); helpBeep=0; }
+function helpPopClose(){ const d=document.getElementById("helppop"); if(d) d.remove(); clearInterval(helpBeep); helpBeep=0; blinkTitle(false); }
 const helpIsTarget = a => !S.help.targets || S.help.targets.some(t=>t.alert_id===a.id&&t.user_id===S.me.id);
 const helpCount = a => S.help.targets?S.help.targets.filter(t=>t.alert_id===a.id).length:null;
 function helpPending(){ return (S.help.alerts||[]).find(a=>a.sender!==S.me.id&&helpIsTarget(a)&&!helpSeen.has(a.id)&&!S.help.resp.some(r=>r.alert_id===a.id&&r.user_id===S.me.id)); }
-function beepHelp(urg){ try{ const C=window.AudioContext||window.webkitAudioContext; if(!C) return; const c=new C(), o=c.createOscillator(), g=c.createGain(); o.type="square"; o.frequency.value=urg?990:740; g.gain.value=urg?0.12:0.07; o.connect(g); g.connect(c.destination); o.start();
-  setTimeout(()=>{ o.frequency.value=urg?740:560; },160); setTimeout(()=>{ o.stop(); c.close(); },urg?480:340); }catch(e){} }
+function beepHelp(urg){ try{ const c=audioCtx(); if(!c) return; const o=c.createOscillator(), g=c.createGain(); o.type="square"; o.frequency.value=urg?990:740; g.gain.value=urg?0.12:0.07; o.connect(g); g.connect(c.destination); o.start();
+  setTimeout(()=>{ o.frequency.value=urg?740:560; },160); setTimeout(()=>{ o.stop(); },urg?480:340); }catch(e){} }
 function helpPopCheck(){
   const a=helpPending(); const cur=document.getElementById("helppop");
   if(!a){ if(cur) helpPopClose(); return; }
@@ -1624,7 +1655,8 @@ function helpPopCheck(){
   d.querySelector("[data-hgo]").onclick=e=>helpRespond(a.id,e.currentTarget);
   d.querySelector("[data-hno]").onclick=()=>{ helpSeen.add(a.id); helpPopClose(); render(); helpPopCheck(); };
   try{ navigator.vibrate&&navigator.vibrate(urg?[300,120,300,120,300]:[200,100,200]); }catch(e){}
-  try{ if(document.hidden&&"Notification" in window&&Notification.permission==="granted"&&!IS_NATIVE){ const nt=new Notification(urg?"🔴 URGENCE – venez vite":"🟠 Besoin d'un coup de main",{body:`${helpWho(a)}${a.place?" – "+a.place:""}`,tag:"cmpl-aide-"+a.id,requireInteraction:true}); nt.onclick=()=>{ try{ window.focus(); }catch(e){} nt.close(); }; } }catch(e){}
+  if(appUnfocused()) sysNotify(urg?"🔴 URGENCE – venez vite":"🟠 Besoin d'un coup de main",`${helpWho(a)}${a.place?" – "+a.place:""}`,"cmpl-aide-"+a.id);
+  blinkTitle(true,urg?"🔴 URGENCE !":"🟠 Aide demandée");
   beepHelp(urg); let n=0; helpBeep=setInterval(()=>{ if(++n>(urg?8:2)){ clearInterval(helpBeep); return; } beepHelp(urg); },urg?3000:6000);
   setTimeout(()=>{ const b=d.querySelector("[data-hgo]"); if(b) b.focus(); },50);
 }
@@ -2682,7 +2714,7 @@ function patientReq(a){
    ===================================================================== */
 // Agenda Rosa des professionnels : chacun s'y connecte avec son propre compte Rosa
 const ROSA_PRO_URL="https://hp-calendar.rosa.be/";
-const APP_VERSION="20261210c";
+const APP_VERSION="20261210d";
 const versionHTML = () => `<p class="hint appver" translate="no">Version ${APP_VERSION}</p>`;
 const ROLE_LABEL={secretariat:"Secrétariat",provider:"Prestataire",admin:"Administrateur",gestion:"Administration",patient:"Patient"};
 const isDesk = () => S.me.role==="secretariat"||S.me.role==="admin";
