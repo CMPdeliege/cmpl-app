@@ -1470,9 +1470,10 @@ let AUDIO=null;
 function audioCtx(){ try{ const C=window.AudioContext||window.webkitAudioContext; if(!C) return null; if(!AUDIO) AUDIO=new C(); if(AUDIO.state==="suspended") AUDIO.resume().catch(()=>{}); return AUDIO; }catch(e){ return null; } }
 // le navigateur n'autorise le son qu'après un premier geste : on « déverrouille » au premier clic
 ["pointerdown","keydown"].forEach(ev=>document.addEventListener(ev,()=>{ audioCtx(); },{once:true,capture:true}));
-function chimeLab(){   // carillon propre au laboratoire : trois notes montantes, deux fois
-  const c=audioCtx(); if(!c) return; const t0=c.currentTime+0.05;
-  [[0,659],[0.22,880],[0.44,1319],[0.9,659],[1.12,880],[1.34,1319]].forEach(([dt,f])=>{
+function chimeLab(){   // sonnerie propre au laboratoire : trois notes montantes, jouées 3 fois de suite
+  const c=audioCtx(); if(!c) return; const t0=c.currentTime+0.05, notes=[];
+  for(let r=0;r<3;r++){ const b=r*1.0; notes.push([b,659],[b+0.22,880],[b+0.44,1319]); }
+  notes.forEach(([dt,f])=>{
     const o=c.createOscillator(), g=c.createGain(); o.type="sine"; o.frequency.value=f;
     g.gain.setValueAtTime(0.0001,t0+dt); g.gain.exponentialRampToValueAtTime(0.25,t0+dt+0.02); g.gain.exponentialRampToValueAtTime(0.0001,t0+dt+0.6);
     o.connect(g); g.connect(c.destination); o.start(t0+dt); o.stop(t0+dt+0.65); });
@@ -1543,7 +1544,7 @@ function labPopCheck(){
   d.querySelectorAll("[data-lab]").forEach(b=>b.onclick=()=>labAnswer(b.dataset.lab,b));
   d.querySelector(".labhide").onclick=()=>{ labHidden.add(S.lab.round.id); labPopClose(); render(); };
   try{ navigator.vibrate&&navigator.vibrate([200,100,200]); }catch(e){}
-  chimeLab(); let rep=0; clearInterval(labChimeT); labChimeT=setInterval(()=>{ if(!labPending()||++rep>3){ clearInterval(labChimeT); return; } chimeLab(); },20000);
+  chimeLab(); let rep=0; clearInterval(labChimeT); labChimeT=setInterval(()=>{ if(!labPending()||++rep>4){ clearInterval(labChimeT); return; } chimeLab(); },15000);
   blinkTitle(true,"🧪 Laboratoire !");
   if(appUnfocused()) sysNotify("🧪 Laboratoire – prélèvements ?","Avez-vous des prélèvements à déposer à l'accueil ?","cmpl-labo",[{action:"oui",title:"Oui, j'arrive"},{action:"non",title:"Non, pas de prélèvement"}]);
   setTimeout(()=>{ const b=d.querySelector(".labyes"); if(b) b.focus(); },50);
@@ -2714,7 +2715,7 @@ function patientReq(a){
    ===================================================================== */
 // Agenda Rosa des professionnels : chacun s'y connecte avec son propre compte Rosa
 const ROSA_PRO_URL="https://hp-calendar.rosa.be/";
-const APP_VERSION="20261210d";
+const APP_VERSION="20261210e";
 const versionHTML = () => `<p class="hint appver" translate="no">Version ${APP_VERSION}</p>`;
 const ROLE_LABEL={secretariat:"Secrétariat",provider:"Prestataire",admin:"Administrateur",gestion:"Administration",patient:"Patient"};
 const isDesk = () => S.me.role==="secretariat"||S.me.role==="admin";
