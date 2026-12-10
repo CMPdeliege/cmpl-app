@@ -1040,6 +1040,7 @@ async function loadStaff(){
   const tasks=[];
   if(ids.length) tasks.push(sb.from("profiles").select("id,first_name,last_name,birth_date,phone,extra_contacts,contact_note,lang").in("id",ids).then(r=>{ for(const p of r.data||[]) S.profiles[p.id]=p; }));
   if(isAdminP(S.me)) tasks.push(sb.from("profiles").select("id,first_name,last_name,birth_date,phone,created_at").eq("role","patient").eq("status","pending").order("created_at").then(r=>S.pending=r.data||[]));
+  if(isAdminP(S.me)) tasks.push(sb.rpc("pending_account_emails").then(r=>{ S.pendingMail={}; for(const x of r.data||[]) S.pendingMail[x.id]=x.email; }));
   tasks.push(sb.from("profiles").select("id,first_name,last_name,role,provider_id,status,created_at,is_admin").neq("role","patient").then(r=>S.team=r.data||[]));
   tasks.push(sb.from("motif_durations").select("motif,minutes").then(r=>{ S.durations=Object.fromEntries((r.data||[]).map(d=>[d.motif,d.minutes])); }));
   tasks.push(sb.from("staff_settings").select("*").eq("user_id",S.me.id).maybeSingle().then(r=>S.settings=r.data));
@@ -2681,7 +2682,7 @@ function patientReq(a){
    ===================================================================== */
 // Agenda Rosa des professionnels : chacun s'y connecte avec son propre compte Rosa
 const ROSA_PRO_URL="https://hp-calendar.rosa.be/";
-const APP_VERSION="20261210a";
+const APP_VERSION="20261210b";
 const versionHTML = () => `<p class="hint appver" translate="no">Version ${APP_VERSION}</p>`;
 const ROLE_LABEL={secretariat:"Secrétariat",provider:"Prestataire",admin:"Administrateur",gestion:"Administration",patient:"Patient"};
 const isDesk = () => S.me.role==="secretariat"||S.me.role==="admin";
@@ -6741,11 +6742,11 @@ function bindWaitlist(){
 /* ----- comptes à valider ----- */
 function accountsHTML(){
   const K=S.pendingKids||[];
-  return `<div class="chead"><div><h1>Comptes à valider</h1><p>Vérifiez que la personne est bien patiente du centre (nom, date de naissance, téléphone) avant de valider.</p></div></div>
+  return `<div class="chead"><div><h1>Comptes à valider</h1><p>Vérifiez que la personne est bien patiente du centre (nom, date de naissance, téléphone) avant de valider. En cas de doute, contactez-la par téléphone ou en cliquant sur son adresse e-mail.</p></div></div>
   ${K.length?`<h3 class="subh">Enfants ajoutés par un parent</h3><p class="hint">Vérifiez dans le dossier que l'enfant existe et que la personne est bien son parent.</p>
   <div class="list" style="margin-bottom:20px">${K.map(c=>`<div class="medrow"><div class="ic">${IC.user}</div><div><b>${esc(c.first_name+" "+c.last_name)}</b><small>Né(e) le ${fmtDate(c.birth_date)} · ajouté par <b>${esc(patientName(c.created_by))}</b> (né(e) le ${fmtDate(S.profiles[c.created_by]?.birth_date)}, tél. ${esc(S.profiles[c.created_by]?.phone||"—")}) · ${fmt(c.created_at)}</small></div><div class="acts"><button class="mini" data-kok="${c.id}">Valider</button><button class="linkbtn" style="font-size:12px;color:var(--muted)" data-kno="${c.id}">Refuser</button></div></div>`).join("")}</div>
   <h3 class="subh">Comptes de patients</h3>`:""}
-  <div class="list">${S.pending.length?S.pending.map(p=>`<div class="medrow"><div class="ic">${IC.user}</div><div><b>${esc((p.first_name||"")+" "+(p.last_name||""))}</b><small>Né(e) le ${fmtDate(p.birth_date)} · Tél. ${esc(p.phone||"—")} · inscrit ${fmt(p.created_at)}</small>${(()=>{ const m=recMatch(p); return m?`<div class="recmatch">📇 Une fiche existe pour ce patient (créée par ${esc(teamName(m.created_by))}, tél. ${esc(m.phone||"—")}). <button class="linkbtn" data-rlink="${m.id}|${p.id}">Relier le compte à la fiche</button></div>`:""; })()}</div><div class="acts"><button class="mini" data-ok="${p.id}">Valider</button><button class="linkbtn" style="font-size:12px;color:var(--muted)" data-no="${p.id}">Refuser</button></div></div>`).join(""):`<div class="empty">Aucun compte en attente.</div>`}</div>`;
+  <div class="list">${S.pending.length?S.pending.map(p=>`<div class="medrow"><div class="ic">${IC.user}</div><div><b>${esc((p.first_name||"")+" "+(p.last_name||""))}</b><small>Né(e) le ${fmtDate(p.birth_date)} · Tél. ${esc(p.phone||"—")}${S.pendingMail?.[p.id]?` · <a href="mailto:${esc(S.pendingMail[p.id])}" translate="no">${esc(S.pendingMail[p.id])}</a>`:""} · inscrit ${fmt(p.created_at)}</small>${(()=>{ const m=recMatch(p); return m?`<div class="recmatch">📇 Une fiche existe pour ce patient (créée par ${esc(teamName(m.created_by))}, tél. ${esc(m.phone||"—")}). <button class="linkbtn" data-rlink="${m.id}|${p.id}">Relier le compte à la fiche</button></div>`:""; })()}</div><div class="acts"><button class="mini" data-ok="${p.id}">Valider</button><button class="linkbtn" style="font-size:12px;color:var(--muted)" data-no="${p.id}">Refuser</button></div></div>`).join(""):`<div class="empty">Aucun compte en attente.</div>`}</div>`;
 }
 const recMatch = p => (S.records||[]).find(r=>r.birth_date===p.birth_date&&norm((r.first_name||"").trim())===norm((p.first_name||"").trim())&&norm((r.last_name||"").trim())===norm((p.last_name||"").trim()));
 function bindAccounts(){
