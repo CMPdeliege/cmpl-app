@@ -2682,7 +2682,7 @@ function patientReq(a){
    ===================================================================== */
 // Agenda Rosa des professionnels : chacun s'y connecte avec son propre compte Rosa
 const ROSA_PRO_URL="https://hp-calendar.rosa.be/";
-const APP_VERSION="20261210b";
+const APP_VERSION="20261210c";
 const versionHTML = () => `<p class="hint appver" translate="no">Version ${APP_VERSION}</p>`;
 const ROLE_LABEL={secretariat:"Secrétariat",provider:"Prestataire",admin:"Administrateur",gestion:"Administration",patient:"Patient"};
 const isDesk = () => S.me.role==="secretariat"||S.me.role==="admin";
@@ -3995,6 +3995,7 @@ function dashHTML(){
       ${isOpen(now)?'<span class="state on">Centre ouvert</span>':`<span class="state off">Fermé · réouverture ${fmtWhen(nextOpen(now))}</span>`}</p>
       <p class="joyline">💭 ${esc(joyLine())}</p></div>
     <div class="dquick"><button type="button" class="btn" data-cs="compose">${SI.pen}<span>Écrire à un patient</span></button><button type="button" class="btn ghost" data-dnew="task">＋ Tâche</button>${canExam()?`<button type="button" class="btn ghost" data-dnew="exam">🧪 Examen</button>`:""}<button type="button" class="btn ghost" data-rosa>${SI.cal}<span>Rosa</span></button></div></div>
+  ${scTilesHTML()}
   <div class="dkpis">
     ${kpi("inbox",R.length,"demande"+(R.length>1?"s":"")+" à traiter",U.length?`<em>🔴 ${U.length} urgente${U.length>1?"s":""} ou en retard</em>`:rep.length?`${rep.length} patient${rep.length>1?"s ont":" a"} répondu`:"",U.length?"hot":"")}
     ${kpi("messages",nU,"message"+(nU>1?"s":"")+" d'équipe",nF?`🚩 ${nF} prioritaire${nF>1?"s":""}`:nU?"non lu"+(nU>1?"s":""):"tout est lu")}
@@ -7342,11 +7343,89 @@ function navGroups(){
   return G;
 }
 const ME_SCREENS=["settings","help","templates"];
+
+/* ---------- Mes raccourcis (équipe) : rubriques et actions directes, personnalisables ---------- */
+const SC_ACTIONS=[
+ {id:"act:help",ic:()=>SI.sos,t:"Demander de l'aide",ok:()=>true,go:()=>helpAskDialog()},
+ {id:"act:labo",ic:()=>SI.tube,t:"Lancer un passage du labo",ok:()=>canLab(),go:()=>{ S.cscreen="labo"; render(); scrollTo(0,0); }},
+ {id:"act:task",ic:()=>SI.tasks,t:"Nouvelle tâche",ok:()=>true,go:()=>{ S.cscreen="tasks"; render(); scrollTo(0,0); setTimeout(()=>$("#tk-title")?.focus(),80); }},
+ {id:"act:desk",ic:()=>SI.phone,t:"Ajouter à la liste de l'accueil",ok:()=>true,go:()=>{ S.cscreen="desk"; render(); setTimeout(()=>{ const i=$("#dk-title"); if(i){ i.scrollIntoView({block:"center"}); i.focus(); } },80); }},
+ {id:"act:case",ic:()=>SI.handover,t:"Nouvelle discussion de cas",ok:()=>!!S.casesOk,go:()=>{ S.cscreen="cases"; render(); caseNewDialog(null); }},
+ {id:"act:ho",ic:()=>SI.handover,t:"Écrire une transmission",ok:()=>true,go:()=>{ S.cscreen="handovers"; S.hoEdit=newHo(); render(); scrollTo(0,0); }},
+ {id:"act:poll",ic:()=>SI.poll,t:"Nouveau sondage",ok:()=>true,go:()=>{ S.cscreen="polls"; S.plForm={q:"",opts:["",""],end:"",multi:false,anon:false}; render(); setTimeout(()=>$("#pl-q")?.focus(),80); }},
+ {id:"act:rosa",ic:()=>SI.cal,t:"Agenda Rosa",ok:()=>true,go:()=>openRosa()},
+ {id:"act:strip",ic:()=>SI.inbox,t:"Bande flottante",ok:()=>stripOK(),go:()=>stripOpen()},
+ {id:"act:search",ic:()=>SI.search,t:"Rechercher",ok:()=>true,go:()=>openSearch()}
+];
+const SC_DEFAULT = () => {
+  const r=S.me?.role;
+  if(r==="secretariat") return ["cs:desk","act:labo","cs:rooms","cs:inbox","cs:messages"];
+  if(r==="gestion") return ["cs:tasks","cs:team","cs:inbox","cs:messages"];
+  return ["cs:inbox","cs:messages","cs:patients","cs:cases","cs:equip"];
+};
+function scAll(){   // tout ce qui peut devenir un raccourci, pour ce compte
+  const out=[]; for(const g of navGroups()) for(const x of g.it) out.push({id:"cs:"+x.cs,ic:x.ic,t:x.t,n:x.n,hot:x.hot,g:g.h,cs:x.cs});
+  for(const a of SC_ACTIONS) if(a.ok()) out.push({id:a.id,ic:a.ic(),t:a.t,g:"Actions directes",act:a});
+  return out;
+}
+const scLocalKey = () => "cmpl_sc_"+(S.me?.id||"");
+function scList(){
+  let ids=S.settings&&Array.isArray(S.settings.shortcuts)?S.settings.shortcuts:null;
+  if(!ids){ try{ const v=JSON.parse(localStorage.getItem(scLocalKey())||"null"); if(Array.isArray(v)) ids=v; }catch(e){} }
+  if(!ids) ids=SC_DEFAULT();
+  const all=scAll(); return ids.map(id=>all.find(x=>x.id===id)).filter(Boolean);
+}
+async function scSave(ids){
+  S.settings={...(S.settings||{}),user_id:S.me.id,shortcuts:ids};
+  try{ localStorage.setItem(scLocalKey(),JSON.stringify(ids)); }catch(e){}
+  const {error}=await sb.from("staff_settings").upsert({user_id:S.me.id,shortcuts:ids});
+  if(error&&!/shortcuts/i.test(error.message||"")) toast("Raccourcis enregistrés sur cet appareil seulement.");
+}
+const scHas = id => scList().some(x=>x.id===id);
+async function scToggle(id){ const ids=scList().map(x=>x.id); const i=ids.indexOf(id);
+  if(i>=0){ ids.splice(i,1); toast("Retiré de vos raccourcis"); } else { if(ids.length>=10){ toast("10 raccourcis maximum."); return; } ids.push(id); toast("⭐ Ajouté à vos raccourcis"); }
+  await scSave(ids); render(); }
+function scRun(id){ const x=scAll().find(y=>y.id===id); if(!x) return; closeDD();
+  if(x.act){ x.act.go(); return; } S.cscreen=x.cs; S.pf=null; render(); scrollTo(0,0); }
+function scSideHTML(sc){
+  const L=scList();
+  return `<div class="scbox"><p class="sgh scgh">⭐ Mes raccourcis<button type="button" class="linkbtn scedit" data-scedit>Personnaliser</button></p>
+    ${L.length?L.map(x=>`<button class="sitem scitem${x.act?" scact":""}" data-sc="${x.id}" aria-current="${!x.act&&sc===x.cs?"page":"false"}">${x.ic}<span>${esc(x.t)}</span>${x.hot?`<span class="sn hot">🔴 ${x.n}</span>`:badge(x.n)}</button>`).join(""):`<p class="hint scnone">Survolez une rubrique et cliquez sur ☆ pour l'ajouter ici.</p>`}</div>`;
+}
+function scTilesHTML(){
+  const L=scList(); if(!L.length) return "";
+  return `<div class="sctiles">${L.map(x=>`<button type="button" class="sctile${x.act?" scact":""}" data-sc="${x.id}">${x.ic}<span>${esc(x.t)}</span>${x.n?`<em>${x.n}</em>`:""}</button>`).join("")}<button type="button" class="sctile scplus" data-scedit>⚙️<span>Personnaliser</span></button></div>`;
+}
+function scEditDialog(){
+  let ids=scList().map(x=>x.id); const all=scAll();
+  const v=document.createElement("div"); v.className="modal tmdlg"; v.setAttribute("role","dialog"); v.setAttribute("aria-modal","true"); v.setAttribute("aria-label","Personnaliser mes raccourcis");
+  const draw=()=>{
+    const groups=[...new Set(all.map(x=>x.g))];
+    v.innerHTML=`<div class="mbox scdlg"><h2>⭐ Mes raccourcis</h2><p class="hint">Cochez jusqu'à 10 rubriques ou actions. Elles apparaissent en haut de la barre de gauche, sur le tableau de bord et dans le menu « Plus » du téléphone.</p>
+      <div class="scorder">${ids.length?ids.map((id,i)=>{ const x=all.find(y=>y.id===id); return x?`<div class="scrow"><span class="scic">${x.ic}</span><b>${esc(x.t)}</b><button type="button" class="iconbtn" data-up="${i}" aria-label="Monter" ${i?"":"disabled"}>▲</button><button type="button" class="iconbtn" data-down="${i}" aria-label="Descendre" ${i<ids.length-1?"":"disabled"}>▼</button><button type="button" class="iconbtn" data-rm="${i}" aria-label="Retirer">✕</button></div>`:""; }).join(""):`<p class="hint">Aucun raccourci pour l'instant.</p>`}</div>
+      <div class="scpick">${groups.map(g=>`<p class="labh">${esc(g)}</p><div class="scgrid">${all.filter(x=>x.g===g).map(x=>`<label class="labpick"><input type="checkbox" data-pick="${x.id}"${ids.includes(x.id)?" checked":""}><span class="scic">${x.ic}</span><b>${esc(x.t)}</b></label>`).join("")}</div>`).join("")}</div>
+      <div class="btnrow"><button type="button" class="btn ghost" data-reset>Raccourcis par défaut</button><button type="button" class="btn ghost" data-no>Annuler</button><button type="button" class="btn" data-save>Enregistrer</button></div></div>`;
+    v.querySelectorAll("[data-pick]").forEach(c=>c.onchange=()=>{ const id=c.dataset.pick; if(c.checked){ if(ids.length>=10){ c.checked=false; toast("10 raccourcis maximum."); return; } ids.push(id); } else ids=ids.filter(x=>x!==id); draw(); });
+    v.querySelectorAll("[data-up]").forEach(b=>b.onclick=()=>{ const i=+b.dataset.up; [ids[i-1],ids[i]]=[ids[i],ids[i-1]]; draw(); });
+    v.querySelectorAll("[data-down]").forEach(b=>b.onclick=()=>{ const i=+b.dataset.down; [ids[i+1],ids[i]]=[ids[i],ids[i+1]]; draw(); });
+    v.querySelectorAll("[data-rm]").forEach(b=>b.onclick=()=>{ ids.splice(+b.dataset.rm,1); draw(); });
+    v.querySelector("[data-reset]").onclick=()=>{ ids=SC_DEFAULT().filter(id=>all.some(x=>x.id===id)); draw(); };
+    v.querySelector("[data-no]").onclick=()=>v.remove();
+    v.querySelector("[data-save]").onclick=async()=>{ await scSave(ids); v.remove(); toast("Raccourcis enregistrés"); render(); };
+  };
+  draw(); document.body.appendChild(v); v.onclick=e=>{ if(e.target===v) v.remove(); };
+}
+document.addEventListener("click",e=>{
+  const st=e.target.closest("[data-scstar]"); if(st){ e.preventDefault(); e.stopPropagation(); scToggle(st.dataset.scstar); return; }
+  const ed=e.target.closest("[data-scedit]"); if(ed){ e.preventDefault(); closeDD(); scEditDialog(); return; }
+  const b=e.target.closest("[data-sc]"); if(b){ e.preventDefault(); scRun(b.dataset.sc); }
+},true);
+
 function staffNavHTML(sc){
   const G=navGroups();
   const av=AV.get(S.me.id)?avatarHTML(AV.get(S.me.id),"",36):`<span class="avl">${esc((S.me.first_name||"?").slice(0,1).toUpperCase())}</span>`;
   const who=`${esc([S.me.first_name,S.me.last_name].filter(Boolean).join(" ")||"")}`;
-  const item=x=>`<button class="sitem" data-cs="${x.cs}" aria-current="${sc===x.cs?"page":"false"}">${x.ic}<span>${x.t}</span>${x.hot?`<span class="sn hot" title="${x.hot} prioritaire${x.hot>1?"s":""}">🔴 ${x.n}</span>`:badge(x.n)}</button>`;
+  const item=x=>`<button class="sitem" data-cs="${x.cs}" aria-current="${sc===x.cs?"page":"false"}">${x.ic}<span>${x.t}</span><i class="scstar${scHas("cs:"+x.cs)?" on":""}" data-scstar="cs:${x.cs}" role="button" tabindex="-1" title="${scHas("cs:"+x.cs)?"Retirer de mes raccourcis":"Ajouter à mes raccourcis"}" aria-label="${scHas("cs:"+x.cs)?"Retirer de mes raccourcis":"Ajouter à mes raccourcis"}">${scHas("cs:"+x.cs)?"★":"☆"}</i>${x.hot?`<span class="sn hot" title="${x.hot} prioritaire${x.hot>1?"s":""}">🔴 ${x.n}</span>`:badge(x.n)}</button>`;
   const ddItem=x=>`<button role="menuitem" class="ddi" data-cs="${x.cs}" aria-current="${sc===x.cs?"page":"false"}">${x.ic}<span>${x.t}</span>${badge(x.n)}</button>`;
   const rosaBtn=cls=>`<button type="button" class="${cls}" data-rosa>${SI.cal}<span>Agenda Rosa</span>${SI.ext}</button>`;
   const meMenu=`<div class="dd ddme" id="dd-me" hidden role="menu" aria-label="Mon compte"><p class="ddwho"><b>${who}</b>${ROLE_LABEL[S.me.role]}${S.me.provider_id?` · ${esc(provName(S.me.provider_id))}`:""}</p>
@@ -7356,14 +7435,15 @@ function staffNavHTML(sc){
      <button role="menuitem" class="ddi" id="dd-fb">${SI.idea}<span>Une idée ou un problème ?</span></button>
      <hr><button role="menuitem" class="ddi" id="logout">${SI.out}<span>Se déconnecter</span></button></div>`;
   // « Plus » sur téléphone : tout, rangé par rubriques
-  const more=`<div class="dd ddmore" id="dd-more" hidden role="menu" aria-label="Toutes les rubriques">${G.map(g=>`<p class="ddsec">${g.h}</p>${g.it.filter(x=>!["inbox","messages","compose"].includes(x.cs)).map(ddItem).join("")}`).join("")}
+  const scL=scList();
+  const more=`<div class="dd ddmore" id="dd-more" hidden role="menu" aria-label="Toutes les rubriques">${scL.length?`<p class="ddsec">⭐ Mes raccourcis</p>${scL.map(x=>`<button role="menuitem" class="ddi" data-sc="${x.id}">${x.ic}<span>${esc(x.t)}</span>${badge(x.n)}</button>`).join("")}<button role="menuitem" class="ddi" data-scedit>⚙️<span>Personnaliser mes raccourcis</span></button>`:""}${G.map(g=>`<p class="ddsec">${g.h}</p>${g.it.filter(x=>!["inbox","messages","compose"].includes(x.cs)).map(ddItem).join("")}`).join("")}
      <hr><button role="menuitem" class="ddi shelp" data-helpask>${SI.sos}<span>Demander de l'aide</span></button>${rosaBtn("ddi ddrosa")}</div>`;
   const inMore=G.some(g=>g.it.some(x=>x.cs===sc&&!["inbox","messages","compose","tasks"].includes(x.cs)));
   const nMore=G.reduce((t,g)=>t+g.it.filter(x=>!["inbox","messages","compose","tasks"].includes(x.cs)).reduce((u,x)=>u+(x.n||0),0),0);
   return `<aside class="sside" aria-label="Navigation de l'équipe">
     <div class="sshead">${BRAND}</div>
     <div class="ssrow"><button type="button" class="ssearch" data-search>${SI.search}<span>Rechercher</span><kbd>${/Mac/.test(navigator.platform)?"⌘":"Ctrl"} K</kbd></button><button type="button" class="svoice" data-voice aria-label="Commande vocale" title="Commande vocale">${IC.mic}</button></div>
-    <nav class="sgroups">${G.map(g=>`<p class="sgh">${g.h}</p>${g.it.map(item).join("")}`).join("")}</nav>
+    <nav class="sgroups">${scSideHTML(sc)}${G.map(g=>`<p class="sgh">${g.h}</p>${g.it.map(item).join("")}`).join("")}</nav>
     <div class="sfoot"><button type="button" class="sitem shelp" data-helpask>${SI.sos}<span>Demander de l'aide</span></button>${rosaBtn("sitem srosa2")}${stripOK()?`<button type="button" class="sitem srosa2" data-strip aria-pressed="${!!STRIP.win}">${SI.inbox}<span>${STRIP.win?"Fermer la bande flottante":"Bande flottante"}</span></button>`:""}${availBtnHTML()}
      <button type="button" class="sme" data-dd="dd-me" aria-current="${ME_SCREENS.includes(sc)?"page":"false"}" aria-haspopup="true">${av}<span><b>${who}</b><small>${ROLE_LABEL[S.me.role]}</small></span></button></div>
    </aside>

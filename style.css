@@ -2419,3 +2419,28 @@ span.medit{font-style:italic}
 .hquick{display:flex;gap:14px;flex-wrap:wrap;margin:0 0 8px;font-size:13px}
 .hpicks{max-height:40vh;overflow:auto}
 #help-pick .btn.helpmain{width:100%;color:#fff;font-size:16px;padding:12px;margin-top:4px}
+
+/* Mes raccourcis */
+.scbox{margin-bottom:6px;padding-bottom:6px;border-bottom:1px dashed rgba(0,0,0,.12)}
+.scgh{display:flex;align-items:center;justify-content:space-between}
+.scedit{font-size:11.5px;text-transform:none;letter-spacing:0;font-weight:500}
+.scnone{font-size:12px;margin:4px 10px 8px}
+.sitem{position:relative}
+.scstar{margin-left:auto;font-style:normal;opacity:0;color:#b08a2e;font-size:15px;padding:0 4px;cursor:pointer;line-height:1}
+.sitem:hover .scstar,.sitem:focus-visible .scstar{opacity:.85}
+.scstar.on{opacity:0}.sitem:hover .scstar.on{opacity:1}
+.sitem .scstar+.sn,.sitem .sn{margin-left:4px}
+.scitem.scact svg{color:var(--accent)}
+.sctiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin:0 0 16px}
+.sctile{position:relative;display:flex;align-items:center;gap:10px;background:#fff;border:1px solid #e8e0d0;border-radius:14px;padding:12px 14px;font:inherit;font-weight:600;color:inherit;cursor:pointer;text-align:left;min-height:56px}
+.sctile:hover{border-color:var(--accent);box-shadow:0 2px 10px rgba(0,0,0,.06)}
+.sctile svg{flex:none;color:var(--accent)}
+.sctile em{position:absolute;top:6px;right:8px;font-style:normal;background:var(--accent);color:#fff;border-radius:99px;font-size:11px;padding:1px 7px}
+.sctile.scplus{border-style:dashed;color:#7a705f;font-weight:500}
+.scdlg{max-width:620px}
+.scorder{display:grid;gap:6px;margin:10px 0 14px}
+.scrow{display:flex;align-items:center;gap:8px;background:#faf6ee;border:1px solid #eadfcd;border-radius:10px;padding:6px 8px}
+.scrow b{flex:1}.scrow .iconbtn{width:30px;height:30px;font-size:12px}
+.scic{display:inline-flex;width:22px;justify-content:center}.scic svg{width:18px;height:18px}
+.scpick{max-height:45vh;overflow:auto;margin-bottom:12px}
+.scgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:6px;margin:0 0 10px}
