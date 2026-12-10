@@ -22,7 +22,9 @@ if(/CMPLApp/.test(navigator.userAgent)){
 "use strict";
 const CFG = window.CMPL_CONFIG;
 const sb = window.supabase.createClient(CFG.url, CFG.key, {
-  auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
+  auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
+  // connexion temps réel maintenue même app réduite (battement de cœur dans un worker)
+  realtime: { worker: true, workerUrl: "realtime-worker.js" }
 });
 
 /* ---------- langues (écrans des patients) ----------
@@ -1512,13 +1514,21 @@ const labMine = () => labOpen()?S.lab.answers.find(a=>a.user_id===S.me.id&&!a.aw
 const labPending = () => { const m=labMine(); return !!(m&&!m.answer); };
 let labTimer=0, labPrev=null;
 function labRt(){ clearTimeout(labTimer); labTimer=setTimeout(async()=>{
+  const sig0=JSON.stringify([S.lab.round,S.lab.answers]);
   const before=labPrev; await loadLab(); const now=S.lab.answers;
+  if(JSON.stringify([S.lab.round,S.lab.answers])===sig0){ labPopCheck(); return; }   // rien de neuf : pas de réaffichage
   // accueil : annonce de chaque nouvelle réponse
   if(before&&S.lab.round&&(S.me.role!=="admin"||S.lab.round.started_by===S.me.id)&&canLab()){
     for(const a of now){ const b=before.find(x=>x.user_id===a.user_id&&x.round_id===a.round_id);
       if(a.answer&&(!b||!b.answer)) toast(`🧪 ${staffName(a.user_id)} : ${a.answer==="oui"?"j'arrive avec des prélèvements":"pas de prélèvement"}`); } }
   labPrev=now.map(x=>({...x}));
   render(); labPopCheck(); stripSync(); },300); }
+// filet de sécurité : pendant un passage du labo (accueil) ou une alerte d'aide en cours, on relit toutes les 4 s,
+// au cas où un message « temps réel » serait perdu ; et on relit dès qu'on revient sur l'app
+setInterval(()=>{ if(!S.me||S.me.role==="patient"||S.me.status!=="active") return;
+  if(canLab()&&labOpen()) labRt();
+  if((S.help?.alerts||[]).some(a=>a.sender===S.me.id)) helpRt(); },4000);
+["visibilitychange","focus"].forEach(ev=>window.addEventListener(ev,()=>{ if(document.hidden||!S.me||S.me.role==="patient"||S.me.status!=="active") return; labRt(); helpRt(); }));
 function labSummary(){ const A=S.lab.answers, n=k=>A.filter(k).length;
   return {oui:n(a=>a.answer==="oui"),non:n(a=>a.answer==="non"),wait:n(a=>!a.answer&&!a.away),away:n(a=>a.away)}; }
 async function labAnswer(ans,btn){
@@ -1619,7 +1629,9 @@ const helpComing = a => S.help.resp.filter(r=>r.alert_id===a.id).map(r=>staffNam
 let helpTimer=0;
 function helpRt(){ clearTimeout(helpTimer); helpTimer=setTimeout(async()=>{
   const before=new Set(S.help.resp.map(r=>r.alert_id+":"+r.user_id));
+  const sig0=JSON.stringify([S.help.alerts,S.help.resp,S.help.targets]);
   await loadHelp();
+  if(JSON.stringify([S.help.alerts,S.help.resp,S.help.targets])===sig0){ helpPopCheck(); return; }
   for(const r of S.help.resp){ if(before.has(r.alert_id+":"+r.user_id)) continue; const a=S.help.alerts.find(x=>x.id===r.alert_id);
     if(a&&a.sender===S.me.id) toast(`🆘 ${staffName(r.user_id)} arrive.`); }
   render(); helpPopCheck(); stripSync(); },250); }
@@ -2715,7 +2727,7 @@ function patientReq(a){
    ===================================================================== */
 // Agenda Rosa des professionnels : chacun s'y connecte avec son propre compte Rosa
 const ROSA_PRO_URL="https://hp-calendar.rosa.be/";
-const APP_VERSION="20261210e";
+const APP_VERSION="20261210f";
 const versionHTML = () => `<p class="hint appver" translate="no">Version ${APP_VERSION}</p>`;
 const ROLE_LABEL={secretariat:"Secrétariat",provider:"Prestataire",admin:"Administrateur",gestion:"Administration",patient:"Patient"};
 const isDesk = () => S.me.role==="secretariat"||S.me.role==="admin";
