@@ -1471,7 +1471,13 @@ function updateBadges(n=badgeCount()){
 let AUDIO=null;
 function audioCtx(){ try{ const C=window.AudioContext||window.webkitAudioContext; if(!C) return null; if(!AUDIO) AUDIO=new C(); if(AUDIO.state==="suspended") AUDIO.resume().catch(()=>{}); return AUDIO; }catch(e){ return null; } }
 // le navigateur n'autorise le son qu'après un premier geste : on « déverrouille » au premier clic
-["pointerdown","keydown"].forEach(ev=>document.addEventListener(ev,()=>{ audioCtx(); },{once:true,capture:true}));
+// (à chaque geste, tant que le son n'est pas actif : le navigateur peut l'avoir suspendu après un rechargement)
+const soundOn = () => !!(AUDIO&&AUDIO.state==="running");
+["pointerdown","keydown","touchstart"].forEach(ev=>document.addEventListener(ev,()=>{ const was=soundOn(); audioCtx(); setTimeout(()=>{ if(!was&&soundOn()) document.querySelectorAll("[data-sndon]").forEach(b=>b.remove()); },150); },{capture:true,passive:true}));
+// ordinateur, équipe : si le son est bloqué par le navigateur, on le signale (sinon la sonnerie du labo ne joue pas)
+function soundPillHTML(){ if(IS_NATIVE||ON_PHONE||soundOn()) return "";
+  return `<button type="button" class="sitem sndoff" data-sndon title="Le navigateur bloque le son tant que vous n'avez pas cliqué dans l'app. Cliquez ici pour activer la sonnerie du labo et de l'appel à l'aide.">🔇<span>Activer le son</span></button>`; }
+document.addEventListener("click",e=>{ const b=e.target.closest("[data-sndon]"); if(!b) return; e.preventDefault(); audioCtx(); setTimeout(()=>{ if(soundOn()){ chimeLab(); toast("🔔 Son activé : vous entendrez la sonnerie du labo."); } render(); },120); });
 function chimeLab(){   // sonnerie propre au laboratoire : trois notes montantes, jouées 3 fois de suite
   const c=audioCtx(); if(!c) return; const t0=c.currentTime+0.05, notes=[];
   for(let r=0;r<3;r++){ const b=r*1.0; notes.push([b,659],[b+0.22,880],[b+0.44,1319]); }
@@ -2727,7 +2733,7 @@ function patientReq(a){
    ===================================================================== */
 // Agenda Rosa des professionnels : chacun s'y connecte avec son propre compte Rosa
 const ROSA_PRO_URL="https://hp-calendar.rosa.be/";
-const APP_VERSION="20261210f";
+const APP_VERSION="20261211a";
 const versionHTML = () => `<p class="hint appver" translate="no">Version ${APP_VERSION}</p>`;
 const ROLE_LABEL={secretariat:"Secrétariat",provider:"Prestataire",admin:"Administrateur",gestion:"Administration",patient:"Patient"};
 const isDesk = () => S.me.role==="secretariat"||S.me.role==="admin";
@@ -7489,7 +7495,7 @@ function staffNavHTML(sc){
     <div class="sshead">${BRAND}</div>
     <div class="ssrow"><button type="button" class="ssearch" data-search>${SI.search}<span>Rechercher</span><kbd>${/Mac/.test(navigator.platform)?"⌘":"Ctrl"} K</kbd></button><button type="button" class="svoice" data-voice aria-label="Commande vocale" title="Commande vocale">${IC.mic}</button></div>
     <nav class="sgroups">${scSideHTML(sc)}${G.map(g=>`<p class="sgh">${g.h}</p>${g.it.map(item).join("")}`).join("")}</nav>
-    <div class="sfoot"><button type="button" class="sitem shelp" data-helpask>${SI.sos}<span>Demander de l'aide</span></button>${rosaBtn("sitem srosa2")}${stripOK()?`<button type="button" class="sitem srosa2" data-strip aria-pressed="${!!STRIP.win}">${SI.inbox}<span>${STRIP.win?"Fermer la bande flottante":"Bande flottante"}</span></button>`:""}${availBtnHTML()}
+    <div class="sfoot">${soundPillHTML()}<button type="button" class="sitem shelp" data-helpask>${SI.sos}<span>Demander de l'aide</span></button>${rosaBtn("sitem srosa2")}${stripOK()?`<button type="button" class="sitem srosa2" data-strip aria-pressed="${!!STRIP.win}">${SI.inbox}<span>${STRIP.win?"Fermer la bande flottante":"Bande flottante"}</span></button>`:""}${availBtnHTML()}
      <button type="button" class="sme" data-dd="dd-me" aria-current="${ME_SCREENS.includes(sc)?"page":"false"}" aria-haspopup="true">${av}<span><b>${who}</b><small>${ROLE_LABEL[S.me.role]}</small></span></button></div>
    </aside>
    <header class="top stop"><button type="button" class="brandbtn" data-cs="dash" aria-label="Tableau de bord" aria-current="${sc==="dash"?"page":"false"}">${BRAND}</button><div class="sact">

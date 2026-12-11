@@ -2444,3 +2444,5 @@ span.medit{font-style:italic}
 .scic{display:inline-flex;width:22px;justify-content:center}.scic svg{width:18px;height:18px}
 .scpick{max-height:45vh;overflow:auto;margin-bottom:12px}
 .scgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:6px;margin:0 0 10px}
+
+.sitem.sndoff{background:#fff4dc;color:#8a5a00;font-weight:600;border:1px dashed #e0a000}
