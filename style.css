@@ -2446,3 +2446,6 @@ span.medit{font-style:italic}
 .scgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:6px;margin:0 0 10px}
 
 .sitem.sndoff{background:var(--warn-soft);color:var(--warn);font-weight:600;border:1px dashed var(--warn)}
+/* menu « Plus » (téléphone) : faire défiler le menu ne fait plus bouger la page derrière */
+.dd{overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+@media (max-width:899px){ body.ddopen{overflow:hidden;touch-action:none} body.ddopen .dd{touch-action:pan-y} body.ddopen .ddback{touch-action:none} }
