@@ -2466,3 +2466,14 @@ span.medit{font-style:italic}
 .sgitems[hidden]{display:none}
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .sgbtn:hover{background:rgb(255 255 255/.07)}}
 :root[data-theme="dark"] .sgbtn:hover{background:rgb(255 255 255/.07)}
+
+/* Demandes sur téléphone : liste d'abord, puis la demande en plein écran */
+.ibackbar{display:none}
+@media (max-width:760px){
+  .inhide{display:none!important}
+  .pane.dopen>.list{display:none}
+  .pane.dlist #detail{order:-1}
+  .pane.dlist #detail:empty{display:none}
+  .ibackbar{display:flex;align-items:center;gap:8px;border:0;background:transparent;font:inherit;font-weight:700;font-size:16px;color:var(--accent);padding:6px 2px 10px;cursor:pointer}
+  .ibackbar svg{width:20px;height:20px}
+}

@@ -2733,7 +2733,7 @@ function patientReq(a){
    ===================================================================== */
 // Agenda Rosa des professionnels : chacun s'y connecte avec son propre compte Rosa
 const ROSA_PRO_URL="https://hp-calendar.rosa.be/";
-const APP_VERSION="20261215a";
+const APP_VERSION="20261215b";
 const versionHTML = () => `<p class="hint appver" translate="no">Version ${APP_VERSION}</p>`;
 const ROLE_LABEL={secretariat:"Secrétariat",provider:"Prestataire",admin:"Administrateur",gestion:"Administration",patient:"Patient"};
 const isDesk = () => S.me.role==="secretariat"||S.me.role==="admin";
@@ -5285,6 +5285,8 @@ function rxBatchHTML(){
   return `<section class="rxbatch"><h3>💊 Prescriptions en série <span class="ipill no">${L.length}</span></h3>
    <p class="hint">Renouvellements du traitement habituel, sans remarque du patient. <b>Faites d'abord la prescription dans CareConnect</b>, puis « Accorder » : le patient est prévenu et la demande est classée.</p>
    ${L.map(r=>`<div class="rxb"><div><b>${esc(reqName(r))}</b><small>${(r.request_items||[]).map(i=>esc(i.label)+(i.quantity>1?` ×${i.quantity}`:"")).join(" · ")}</small></div><div class="rxbact"><button class="btn small" data-rxok="${r.id}">Accorder</button><button class="btn ghost small" data-sel="${r.id}">Ouvrir</button></div></div>`).join("")}</section>`; }
+// Téléphone : d'abord la liste de toutes les demandes, puis la demande choisie en plein écran
+const inboxNarrow = () => innerWidth<=760;
 const greetWord = () => { const h=new Date().getHours(); return h<18?"Bonjour":"Bonsoir"; };
 function inboxHTML(){
   const opts=scopeOpts();
@@ -5292,7 +5294,9 @@ function inboxHTML(){
   if(!opts.some(o=>o[0]===S.scope)) S.scope=opts[0][0];
   if(!S.itype) S.itype="all";
   const base=inboxBase(), list=inboxList();
-  if(!list.find(r=>r.id===S.sel)) S.sel=(list.find(r=>reqGroup(r)!==3)||list[0])?.id??null;
+  const narrow=inboxNarrow();
+  if(!list.find(r=>r.id===S.sel)&&!(narrow&&S.sel&&S.reqs.some(r=>r.id===S.sel))) S.sel=narrow?null:(list.find(r=>reqGroup(r)!==3)||list[0])?.id??null;
+  const dopen=narrow&&!!S.sel, hid=dopen?" inhide":"";
   const todo=S.reqs.filter(inScope).filter(r=>r.status!=="traite"&&awaitingStaff(r)), urg=todo.filter(r=>reqGroup(r)===0).length;
   const now=new Date(), nArch=S.reqs.filter(inScope).filter(r=>r.status==="traite").length;
   const nShort=base.filter(r=>r.status!=="traite"&&isShort(r)).length;
@@ -5310,13 +5314,13 @@ function inboxHTML(){
   else { for(let g=0;g<4;g++){ const L=list.filter(r=>reqGroup(r)===g); if(!L.length) continue;
       if(g===3){ body+=`<button type="button" class="igroup g3 itoggle" id="i-wait" aria-expanded="${!!S.showWait}"><span>${IGROUPS[3][1]} <b>${L.length}</b></span><span>${S.showWait?"masquer ‹":"afficher ›"}</span></button>${S.showWait?L.map(irowHTML).join(""):""}`; }
       else body+=`<div class="igroup g${g}">${IGROUPS[g][1]} <b>${L.length}</b></div>${L.map(irowHTML).join("")}`; } }
-  return `<div class="chead"><div><p class="greet">${greetWord()} ${esc(S.me.first_name||"")} 👋</p><h1>${SCOPE_TITLE[S.scope]||"Demandes"}</h1>
+  return `${dopen?`<button type="button" class="ibackbar" id="i-back">${IC.back}<span>Toutes les demandes</span></button>`:""}<div class="chead${hid}"><div><p class="greet">${greetWord()} ${esc(S.me.first_name||"")} 👋</p><h1>${SCOPE_TITLE[S.scope]||"Demandes"}</h1>
    <p>${now.toLocaleDateString(LOC,{weekday:"long",day:"numeric",month:"long"})} · ${isOpen(now)?'<span class="state on">Ouvert</span>':`<span class="state off">Fermé · réouverture ${fmtWhen(nextOpen(now))}</span>`} · ${todo.length?`<b>${todo.length}</b> demande${todo.length>1?"s":""} attend${todo.length>1?"ent":""} une réponse${urg?`, dont <b class="urgtxt">${urg} urgente${urg>1?"s":""}</b>`:""}`:"aucune demande en attente"}</p></div></div>
-  <div class="ibar"><input id="i-q" type="search" class="isearch" placeholder="🔎 Rechercher un patient…" value="${esc(S.iq||"")}" aria-label="Rechercher un patient">
+  <div class="ibar${hid}"><input id="i-q" type="search" class="isearch" placeholder="🔎 Rechercher un patient…" value="${esc(S.iq||"")}" aria-label="Rechercher un patient">
    ${opts.length>1?`<div class="seg" role="group" aria-label="Quelles demandes">${opts.map(([k,l])=>`<button data-scope="${k}" aria-pressed="${S.scope===k}">${l}</button>`).join("")}</div>`:""}
    <div class="seg" role="group" aria-label="Filtrer"><button id="f-open" aria-pressed="${!S.archive}">À traiter</button><button id="f-arch" aria-pressed="${!!S.archive}">Classées (${nArch})</button></div></div>
-  <div class="ichips" role="group" aria-label="Type de demande"><button class="ichip all" data-itype="all" aria-pressed="${S.itype==="all"}">Toutes <i>${base.length}</i></button>${ITYPES.filter(k=>cnt(k)||S.itype===k).map(k=>`<button class="ichip t-${k}" data-itype="${k}" aria-pressed="${S.itype===k}">${IEMO[k]} ${TYPES[k].label}${k==="question"||k==="rapport"||k==="document"?"s":k==="rdv"?"":k==="prescription"?"s":""} <i>${cnt(k)}</i></button>`).join("")}${!S.archive&&(nShort||S.short)?`<button class="ichip" id="f-short" aria-pressed="${!!S.short}" title="Rendez-vous de médecine générale de 10 minutes ou moins">⏱ Rendez-vous courts <i>${nShort}</i></button>`:""}</div>
-  <div class="pane">
+  <div class="ichips${hid}" role="group" aria-label="Type de demande"><button class="ichip all" data-itype="all" aria-pressed="${S.itype==="all"}">Toutes <i>${base.length}</i></button>${ITYPES.filter(k=>cnt(k)||S.itype===k).map(k=>`<button class="ichip t-${k}" data-itype="${k}" aria-pressed="${S.itype===k}">${IEMO[k]} ${TYPES[k].label}${k==="question"||k==="rapport"||k==="document"?"s":k==="rdv"?"":k==="prescription"?"s":""} <i>${cnt(k)}</i></button>`).join("")}${!S.archive&&(nShort||S.short)?`<button class="ichip" id="f-short" aria-pressed="${!!S.short}" title="Rendez-vous de médecine générale de 10 minutes ou moins">⏱ Rendez-vous courts <i>${nShort}</i></button>`:""}</div>
+  <div class="pane${narrow?(dopen?" dopen":" dlist"):""}">
    <div class="list inbox">${body}</div>
    <div id="detail">${rxBatchHTML()}${detailHTML()}</div>
   </div>`;
@@ -5387,7 +5391,8 @@ function bindInbox(){
   const w=$("#i-wait"); if(w) w.onclick=()=>{ S.showWait=!S.showWait; render(); };
   $$("[data-day]").forEach(b=>b.onclick=()=>{ S.dayOpen[b.dataset.day]=b.getAttribute("aria-expanded")!=="true"; render(); });
   const q=$("#i-q"); let tm; q.oninput=()=>{ clearTimeout(tm); tm=setTimeout(()=>{ S.iq=q.value; S.sel=null; render(); const n=$("#i-q"); if(n){ n.focus(); n.setSelectionRange(n.value.length,n.value.length); } },250); };
-  $$("[data-sel]").forEach(b=>b.onclick=()=>{ clearPend(); S.sel=+b.dataset.sel; render(); if(innerWidth<760) $("#detail").scrollIntoView({behavior:"smooth"}); });
+  $$("[data-sel]").forEach(b=>b.onclick=()=>{ clearPend(); if(inboxNarrow()) S.iscroll=scrollY; S.sel=+b.dataset.sel; render(); if(inboxNarrow()) scrollTo(0,0); });
+  const ib=$("#i-back"); if(ib) ib.onclick=()=>{ clearPend(); S.sel=null; render(); const y=S.iscroll||0; requestAnimationFrame(()=>scrollTo(0,y)); };
   $$("[data-rxok]").forEach(b=>b.onclick=async()=>{ if(b.dataset.sure!=="1"){ b.dataset.sure="1"; b.textContent="Confirmer ?"; return; }
     const r=S.reqs.find(x=>x.id===+b.dataset.rxok); if(!r) return; b.disabled=true;
     const dec={}; (r.request_items||[]).forEach(i=>dec[i.id]="accorde");
