@@ -2449,3 +2449,20 @@ span.medit{font-style:italic}
 /* menu « Plus » (téléphone) : faire défiler le menu ne fait plus bouger la page derrière */
 .dd{overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
 @media (max-width:899px){ body.ddopen{overflow:hidden;touch-action:none} body.ddopen .dd{touch-action:pan-y} body.ddopen .ddback{touch-action:none} }
+
+/* Barre de gauche compacte (rubriques repliables) */
+.sg{display:flex;flex-direction:column;gap:1px}
+.sgbtn{display:flex;align-items:center;gap:10px;width:100%;border:0;background:transparent;border-radius:10px;padding:8px 10px;margin-top:2px;font:inherit;font-weight:800;font-size:14.5px;color:var(--ink);text-align:left;cursor:pointer}
+.sgbtn svg{flex:none;width:18px;height:18px;color:var(--accent)}
+.sgbtn span:not(.sn){flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sgbtn:hover{background:rgb(255 255 255/.55)}
+.sgbtn.here{color:var(--accent)}
+.sgchev{font-style:normal;font-size:16px;color:var(--muted);transition:transform .15s;margin-left:2px}
+.sg.open .sgchev{transform:rotate(90deg)}
+.sg.open .sgbtn .sn{display:none}
+.sgitems{display:flex;flex-direction:column;gap:1px;margin:0 0 4px 18px;padding-left:2px;border-left:2px solid var(--line)}
+.sgitems .sitem{font-size:13.5px;padding:6px 6px 6px 8px;gap:8px}
+.sgitems .sitem svg{width:16px;height:16px}
+.sgitems[hidden]{display:none}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .sgbtn:hover{background:rgb(255 255 255/.07)}}
+:root[data-theme="dark"] .sgbtn:hover{background:rgb(255 255 255/.07)}

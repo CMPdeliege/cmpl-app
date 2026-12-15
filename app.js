@@ -2733,7 +2733,7 @@ function patientReq(a){
    ===================================================================== */
 // Agenda Rosa des professionnels : chacun s'y connecte avec son propre compte Rosa
 const ROSA_PRO_URL="https://hp-calendar.rosa.be/";
-const APP_VERSION="20261213a";
+const APP_VERSION="20261215a";
 const versionHTML = () => `<p class="hint appver" translate="no">Version ${APP_VERSION}</p>`;
 const ROLE_LABEL={secretariat:"Secrétariat",provider:"Prestataire",admin:"Administrateur",gestion:"Administration",patient:"Patient"};
 const isDesk = () => S.me.role==="secretariat"||S.me.role==="admin";
@@ -7359,7 +7359,7 @@ function bindJournal(){
 function navGroups(){
   const nIn=S.reqs.filter(awaitingStaff).length;
   const G=[
-   {h:"Patients",it:[
+   {h:"Patients",ic:IC.user,it:[
      {cs:"dash",ic:SI.dash,t:"Tableau de bord"},
      {cs:"inbox",ic:SI.inbox,t:"Demandes",n:nIn,hot:myUrgent().length},
      {cs:"compose",ic:SI.pen,t:"Écrire à un patient"},
@@ -7367,7 +7367,7 @@ function navGroups(){
      ...(isGPme()?[{cs:"visits",ic:SI.house,t:"Visites à domicile"}]:[]),
      {cs:"waitlist",ic:SI.hourglass,t:"Listes d'attente"},
      ...(isAdmin()?[{cs:"accounts",ic:SI.ucheck,t:"Comptes à valider",n:S.pending.length+(S.pendingKids||[]).length}]:[])]},
-   {h:"Équipe",it:[
+   {h:"Équipe",ic:SI.team,it:[
      {cs:"messages",ic:SI.chat,t:"Messages",n:teamUnread()},
      ...(S.casesOk?[{cs:"cases",ic:SI.handover,t:"Discussions de cas",n:casesUnread()}]:[]),
      {cs:"tasks",ic:SI.tasks,t:"Tâches",n:myTasks().length},
@@ -7377,7 +7377,7 @@ function navGroups(){
      ...(pauseOn()?[{cs:"pause",ic:SI.coffee,t:"Pause café"}]:[]),
      {cs:"leaves",ic:SI.cal,t:"Congés"},
      ...(isAdmin()||isGestion()?[{cs:"team",ic:SI.team,t:"Comptes de l'équipe"}]:[])]},
-   {h:"Secrétariat",it:[
+   {h:"Secrétariat",ic:SI.phone,it:[
      {cs:"desk",ic:SI.phone,t:"Accueil",n:isDesk()?deskTodayCount():0},
      ...(canLab()?[{cs:"labo",ic:SI.tube,t:"Prélèvements",n:labOpen()?labSummary().oui:0}]:[]),
      {cs:"infos",ic:SI.idcard,t:"Infos et documents"},
@@ -7385,7 +7385,7 @@ function navGroups(){
      {cs:"rooms",ic:SI.door,t:"Locaux"},
      {cs:"checklists",ic:SI.checks,t:"Checklists",n:clAlerts().length},
      ...(canOffice()?[{cs:"hours",ic:SI.clock,t:"Horaires"},{cs:"cash",ic:SI.euro,t:"Caisse"}]:[])]},
-   {h:"Le centre",it:[
+   {h:"Le centre",ic:SI.house,it:[
      ...(canPub()?[{cs:"news",ic:SI.news||IC.news,t:"Actualités"}]:[]),
      {cs:"fiches",ic:IC.doc,t:"Fiches conseils"},
      {cs:"inventory",ic:SI.box,t:"Inventaire",n:invOpen()},
@@ -7472,6 +7472,32 @@ document.addEventListener("click",e=>{
   const b=e.target.closest("[data-sc]"); if(b){ e.preventDefault(); scRun(b.dataset.sc); }
 },true);
 
+
+/* ---------- Barre de gauche compacte : une rubrique ouverte à la fois ---------- */
+const SG_KEY="cmpl_navopen";
+function sgOpenIdx(G,sc){
+  const cur=G.findIndex(g=>g.it.some(x=>x.cs===sc&&x.cs!=="dash"));
+  if(S.sgSc!==sc){ S.sgSc=sc; if(cur>=0) S.sgOpen=cur; }   // on suit l'écran affiché
+  if(S.sgOpen===undefined){ let v=null; try{ v=localStorage.getItem(SG_KEY); }catch(e){} S.sgOpen=v===null?(cur>=0?cur:0):+v; }
+  return S.sgOpen;
+}
+function sgAccordionHTML(G,sc,item){
+  const op=sgOpenIdx(G,sc);
+  const dash=G[0].it.find(x=>x.cs==="dash");
+  return (dash?item(dash):"")+G.map((g,i)=>{
+    const it=g.it.filter(x=>x.cs!=="dash"), on=i===op;
+    const n=it.reduce((t,x)=>t+(x.n||0),0), hot=it.some(x=>x.hot), here=it.some(x=>x.cs===sc);
+    return `<div class="sg${on?" open":""}"><button type="button" class="sgbtn${here?" here":""}" data-sg="${i}" aria-expanded="${on}">${g.ic||""}<span>${g.h}</span>${hot?`<span class="sn hot">🔴 ${n}</span>`:badge(n)}<i class="sgchev" aria-hidden="true">›</i></button><div class="sgitems"${on?"":" hidden"}>${it.map(item).join("")}</div></div>`;
+  }).join("");
+}
+document.addEventListener("click",e=>{
+  const b=e.target.closest("[data-sg]"); if(!b) return; e.preventDefault();
+  const i=+b.dataset.sg; S.sgOpen=S.sgOpen===i?-1:i;
+  try{ localStorage.setItem(SG_KEY,String(S.sgOpen)); }catch(e){}
+  b.closest(".sgroups").querySelectorAll(".sg").forEach(d=>{ const on=+d.querySelector("[data-sg]").dataset.sg===S.sgOpen;
+    d.classList.toggle("open",on); d.querySelector("[data-sg]").setAttribute("aria-expanded",on); d.querySelector(".sgitems").hidden=!on; });
+});
+
 function staffNavHTML(sc){
   const G=navGroups();
   const av=AV.get(S.me.id)?avatarHTML(AV.get(S.me.id),"",36):`<span class="avl">${esc((S.me.first_name||"?").slice(0,1).toUpperCase())}</span>`;
@@ -7494,7 +7520,7 @@ function staffNavHTML(sc){
   return `<aside class="sside" aria-label="Navigation de l'équipe">
     <div class="sshead">${BRAND}</div>
     <div class="ssrow"><button type="button" class="ssearch" data-search>${SI.search}<span>Rechercher</span><kbd>${/Mac/.test(navigator.platform)?"⌘":"Ctrl"} K</kbd></button><button type="button" class="svoice" data-voice aria-label="Commande vocale" title="Commande vocale">${IC.mic}</button></div>
-    <nav class="sgroups">${scSideHTML(sc)}${G.map(g=>`<p class="sgh">${g.h}</p>${g.it.map(item).join("")}`).join("")}</nav>
+    <nav class="sgroups">${scSideHTML(sc)}${sgAccordionHTML(G,sc,item)}</nav>
     <div class="sfoot">${soundPillHTML()}<button type="button" class="sitem shelp" data-helpask>${SI.sos}<span>Demander de l'aide</span></button>${rosaBtn("sitem srosa2")}${stripOK()?`<button type="button" class="sitem srosa2" data-strip aria-pressed="${!!STRIP.win}">${SI.inbox}<span>${STRIP.win?"Fermer la bande flottante":"Bande flottante"}</span></button>`:""}${availBtnHTML()}
      <button type="button" class="sme" data-dd="dd-me" aria-current="${ME_SCREENS.includes(sc)?"page":"false"}" aria-haspopup="true">${av}<span><b>${who}</b><small>${ROLE_LABEL[S.me.role]}</small></span></button></div>
    </aside>
