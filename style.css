@@ -1,3 +1,11 @@
+@font-face{font-family:"Nunito";font-style:normal;font-weight:500;font-display:swap;src:url(fonts/nunito-latin-ext-500-normal.woff2) format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
+@font-face{font-family:"Nunito";font-style:normal;font-weight:500;font-display:swap;src:url(fonts/nunito-latin-500-normal.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:"Nunito";font-style:normal;font-weight:600;font-display:swap;src:url(fonts/nunito-latin-ext-600-normal.woff2) format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
+@font-face{font-family:"Nunito";font-style:normal;font-weight:600;font-display:swap;src:url(fonts/nunito-latin-600-normal.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:"Nunito";font-style:normal;font-weight:700;font-display:swap;src:url(fonts/nunito-latin-ext-700-normal.woff2) format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
+@font-face{font-family:"Nunito";font-style:normal;font-weight:700;font-display:swap;src:url(fonts/nunito-latin-700-normal.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:"Nunito";font-style:normal;font-weight:800;font-display:swap;src:url(fonts/nunito-latin-ext-800-normal.woff2) format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
+@font-face{font-family:"Nunito";font-style:normal;font-weight:800;font-display:swap;src:url(fonts/nunito-latin-800-normal.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
 @font-face{font-family:"Inter";font-style:normal;font-weight:400;font-display:swap;src:url(fonts/inter-regular.woff) format("woff")}
 @font-face{font-family:"Inter";font-style:normal;font-weight:600;font-display:swap;src:url(fonts/inter-semibold.woff) format("woff")}
 @font-face{font-family:"Inter";font-style:normal;font-weight:700;font-display:swap;src:url(fonts/inter-bold.woff) format("woff")}
@@ -2477,3 +2485,119 @@ span.medit{font-style:italic}
   .ibackbar{display:flex;align-items:center;gap:8px;border:0;background:transparent;font:inherit;font-weight:700;font-size:16px;color:var(--accent);padding:6px 2px 10px;cursor:pointer}
   .ibackbar svg{width:20px;height:20px}
 }
+
+/* =====================================================================
+   Style « Chaleureux » (équipe) : fond chaud, coins très arrondis,
+   une couleur par type de demande, Nunito. Le côté patient ne change pas.
+   ===================================================================== */
+body.sidenav{
+  --bg:#fff7f2; --surface:#ffffff; --surface-2:#fbede4; --line:#f1e2d7; --ink:#3a2a22; --muted:#7a6157;
+  --accent:#b3411f; --accent-ink:#ffffff; --accent-soft:#fde3d8; --gold:#8a5a00; --r:20px;
+  --font-display:"Nunito","Segoe UI",system-ui,sans-serif; --font-body:"Nunito","Segoe UI",system-ui,sans-serif;
+  --t-rdv:#fde3d8;--t-rdv-i:#b3411f; --t-prescription:#ddf3ea;--t-prescription-i:#0b6b52; --t-question:#eceafe;--t-question-i:#4b3fc0;
+  --t-resultats:#e3eefb;--t-resultats-i:#1d5fa8; --t-rapport:#fbefd5;--t-rapport-i:#8a5a00; --t-document:#f1ece8;--t-document-i:#6b5148;
+  --bshadow:0 1px 2px rgb(120 60 30/.05),0 4px 14px rgb(120 60 30/.05);
+  font-weight:600;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) body.sidenav{
+  --bg:#1a1311; --surface:#251c18; --surface-2:#30251f; --line:#3d2f29; --ink:#f6ece6; --muted:#c7b1a6;
+  --accent:#ff9e7d; --accent-ink:#2a0f06; --accent-soft:#4a2a1f; --gold:#e8c27a;
+  --t-rdv:#4a2a1f;--t-rdv-i:#ffb59a; --t-prescription:#173a30;--t-prescription-i:#7fdcbc; --t-question:#2b2752;--t-question-i:#b8b0ff;
+  --t-resultats:#1b2e45;--t-resultats-i:#93c2f5; --t-rapport:#3a2e14;--t-rapport-i:#f0c86e; --t-document:#332a26;--t-document-i:#d9c7bd;
+  --bshadow:none}}
+:root[data-theme="dark"] body.sidenav{
+  --bg:#1a1311; --surface:#251c18; --surface-2:#30251f; --line:#3d2f29; --ink:#f6ece6; --muted:#c7b1a6;
+  --accent:#ff9e7d; --accent-ink:#2a0f06; --accent-soft:#4a2a1f; --gold:#e8c27a;
+  --t-rdv:#4a2a1f;--t-rdv-i:#ffb59a; --t-prescription:#173a30;--t-prescription-i:#7fdcbc; --t-question:#2b2752;--t-question-i:#b8b0ff;
+  --t-resultats:#1b2e45;--t-resultats-i:#93c2f5; --t-rapport:#3a2e14;--t-rapport-i:#f0c86e; --t-document:#332a26;--t-document-i:#d9c7bd;
+  --bshadow:none}
+:root body.sidenav h1,:root body.sidenav h2,:root body.sidenav h3{font-weight:800;letter-spacing:-.01em}
+:root body.sidenav .staff .chead h1,:root body.sidenav .chead h1{color:var(--ink);font-size:28px}
+:root body.sidenav b,:root body.sidenav strong{font-weight:800}
+
+/* boutons : pilules */
+:root body.sidenav .btn{border-radius:999px;font-weight:800}
+:root body.sidenav .btn:not(.ghost):not(.danger){background:var(--accent);color:var(--accent-ink)}
+:root body.sidenav .btn.ghost{border-radius:999px}
+:root body.sidenav .seg{background:var(--surface);box-shadow:var(--bshadow)}
+:root body.sidenav .seg button[aria-pressed="true"]{background:var(--ink);color:var(--bg);box-shadow:none}
+:root body.sidenav .ichip{border-radius:999px;font-weight:800;border:0}
+:root body.sidenav .ichip.all[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
+
+/* cartes : blanches, sans bordure, très arrondies */
+:root body.sidenav .card,:root body.sidenav .detail{border:0;border-radius:24px;box-shadow:var(--bshadow)}
+:root body.sidenav input:not([type=checkbox]):not([type=radio]),:root body.sidenav select,:root body.sidenav textarea{border-radius:16px}
+:root body.sidenav .isearch{border-radius:999px;border:0;box-shadow:var(--bshadow);background:var(--surface)}
+
+/* liste des demandes : une carte par demande */
+:root body.sidenav .list.inbox{background:transparent;border:0;border-radius:0;gap:8px;overflow:visible}
+:root body.sidenav .list.inbox .irow{background:var(--surface);border:0;border-radius:20px;padding:12px 14px;box-shadow:var(--bshadow);align-items:center}
+:root body.sidenav .list.inbox .irow[aria-current="true"]{box-shadow:0 0 0 2px var(--accent)}
+:root body.sidenav .irow .ic{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;font-size:19px}
+:root body.sidenav .irow .itx b{font-size:15.5px}
+:root body.sidenav .irow .itx small{font-weight:600}
+:root body.sidenav .irow.ihot{box-shadow:0 0 0 2px #f0997b}
+:root body.sidenav .list.inbox .irow.ihot[aria-current="true"]{box-shadow:0 0 0 3px var(--accent)}
+:root body.sidenav .igroup{padding:12px 6px 2px;font-size:13px;letter-spacing:.02em;text-transform:none;font-weight:800;color:var(--ink)}
+:root body.sidenav .igroup b{background:var(--surface);border-radius:999px;padding:1px 9px;font-size:12px}
+:root body.sidenav .igroup.itoggle{background:var(--surface);border:0;border-radius:18px;padding:12px 16px;box-shadow:var(--bshadow)}
+
+/* fiche d'une demande */
+:root body.sidenav .rbanner{border-left:0;border-radius:20px;padding:14px 18px;background:color-mix(in srgb,var(--rb) 14%,var(--surface))}
+:root body.sidenav .rbanner b{font-size:19px;font-weight:800}
+:root body.sidenav .detail .dhead{background:var(--surface-2);border-radius:20px;padding:14px;margin:-4px -4px 0}
+:root body.sidenav .chat .bub{border-radius:20px}
+:root body.sidenav .chat .msg.me .bub{background:var(--accent);color:var(--accent-ink);border-bottom-right-radius:6px}
+:root body.sidenav .chat .msg.them .bub{background:var(--surface);border:1px solid var(--line);border-bottom-left-radius:6px}
+:root body.sidenav .prioedit .dec{border-radius:999px}
+
+/* tableau de bord */
+:root body.sidenav .joyhero{border:0;border-radius:24px;background:var(--accent-soft)!important;box-shadow:none}
+:root body.sidenav .dkpi{border:0;border-radius:22px;box-shadow:none;min-height:76px}
+:root body.sidenav .kic{border-radius:50%;background:var(--surface)!important}
+:root body.sidenav .kt b{font-size:30px;font-weight:800}
+:root body.sidenav .k-inbox{background:var(--t-rdv)!important}:root body.sidenav .k-inbox .kt b,:root body.sidenav .k-inbox .kt span{color:var(--t-rdv-i)}
+:root body.sidenav .k-messages{background:var(--t-question)!important}:root body.sidenav .k-messages .kt b,:root body.sidenav .k-messages .kt span{color:var(--t-question-i)}
+:root body.sidenav .k-tasks{background:var(--t-prescription)!important}:root body.sidenav .k-tasks .kt b,:root body.sidenav .k-tasks .kt span{color:var(--t-prescription-i)}
+:root body.sidenav .k-exams{background:var(--t-resultats)!important}:root body.sidenav .k-exams .kt b,:root body.sidenav .k-exams .kt span{color:var(--t-resultats-i)}
+:root body.sidenav .dkpi.hot{background:var(--accent)!important}:root body.sidenav .dkpi.hot .kt b,:root body.sidenav .dkpi.hot .kt span,:root body.sidenav .dkpi.hot small,:root body.sidenav .dkpi.hot small em{color:var(--accent-ink)}
+:root body.sidenav .dkpi.zero{opacity:.75}
+:root body.sidenav .dcard{padding:16px 16px 12px}
+:root body.sidenav .dcard h3{font-size:17px}
+:root body.sidenav .cic{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--surface-2);margin-right:8px;font-size:15px}
+:root body.sidenav .drow{border-top:0;border-radius:16px;padding:8px!important;margin-top:2px}
+:root body.sidenav .drow:hover{background:var(--surface-2)}
+:root body.sidenav .drow.hot{background:var(--t-rdv)}
+:root body.sidenav .dic{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;flex:none}
+:root body.sidenav .sctile{border:0;border-radius:20px;box-shadow:var(--bshadow)}
+
+/* messages de l'équipe */
+:root body.sidenav .tlist{background:transparent;border:0;display:flex;flex-direction:column;gap:6px}
+:root body.sidenav .trow{background:var(--surface);border:0;border-radius:20px;padding:12px;box-shadow:var(--bshadow)}
+:root body.sidenav .trow.on{box-shadow:0 0 0 2px var(--accent)}
+:root body.sidenav .trow.unread .tx b{font-weight:800}
+:root body.sidenav .tav{width:46px;height:46px;font-size:15px;font-weight:800}
+:root body.sidenav .tnew{border-radius:999px;font-weight:800}
+:root body.sidenav .tfil button{border-radius:999px;font-weight:800}
+:root body.sidenav .tthread{border:0;border-radius:24px;box-shadow:var(--bshadow)}
+:root body.sidenav .tm{border-radius:20px;border:0;background:var(--surface-2)}
+:root body.sidenav .tm.me{background:var(--accent);color:var(--accent-ink);border-bottom-right-radius:6px}
+
+/* navigation */
+@media (min-width:900px){
+  :root body.sidenav .sside{background:var(--surface-2);border-right:0}
+  :root body.sidenav .sitem,:root body.sidenav .sgbtn{border-radius:16px}
+  :root body.sidenav .sitem[aria-current="page"]{background:var(--surface);color:var(--accent);box-shadow:var(--bshadow)}
+  :root body.sidenav .sgitems{border-left:0;margin-left:14px}
+  :root body.sidenav .ssearch{border:0;border-radius:999px;box-shadow:var(--bshadow)}
+  :root body.sidenav .wrap.staff{padding-top:12px}
+}
+:root body.sidenav .sbar{border-top:0;border-radius:24px 24px 0 0;box-shadow:0 -4px 20px rgb(120 60 30/.08)}
+:root body.sidenav .sbar .sfab i{background:var(--accent);color:var(--accent-ink);box-shadow:0 6px 16px rgb(179 65 31/.35)}
+:root body.sidenav .sbar button[aria-current="page"]{color:var(--accent)}
+:root body.sidenav .ibackbar{background:var(--surface);border-radius:999px;padding:8px 14px 8px 8px;margin-bottom:10px;box-shadow:var(--bshadow);width:max-content}
+:root body.sidenav .urgban{box-shadow:none;border-radius:22px}
+:root body.sidenav .igroup.g0{background:transparent}
+:root body.sidenav .rbanner b{font-family:var(--font-display)}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) body.sidenav .rbanner b{color:color-mix(in srgb,var(--rb) 45%,#fff)}}
+:root[data-theme="dark"] body.sidenav .rbanner b{color:color-mix(in srgb,var(--rb) 45%,#fff)}
