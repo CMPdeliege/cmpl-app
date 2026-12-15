@@ -2580,8 +2580,11 @@ body.sidenav{
 :root body.sidenav .tnew{border-radius:999px;font-weight:800}
 :root body.sidenav .tfil button{border-radius:999px;font-weight:800}
 :root body.sidenav .tthread{border:0;border-radius:24px;box-shadow:var(--bshadow)}
-:root body.sidenav .tm{border-radius:20px;border:0;background:var(--surface-2)}
-:root body.sidenav .tm.me{background:var(--accent);color:var(--accent-ink);border-bottom-right-radius:6px}
+:root body.sidenav .tmw,:root body.sidenav .tmw.me{background:transparent;color:inherit;border-radius:0}
+:root body.sidenav .tm{border-radius:20px;border:0;background:var(--surface);box-shadow:0 1px 2px rgb(120 60 30/.08);border-bottom-left-radius:6px}
+:root body.sidenav .tm.me{background:var(--accent);color:var(--accent-ink);border-bottom-left-radius:20px;border-bottom-right-radius:6px}
+:root body.sidenav .tm.me small,:root body.sidenav .tm.me .who{color:inherit;opacity:.85}
+:root body.sidenav .tmsgs{border-radius:20px;padding:14px}
 
 /* navigation */
 @media (min-width:900px){
