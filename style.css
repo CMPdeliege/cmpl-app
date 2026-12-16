@@ -2573,6 +2573,7 @@ body.sidenav{
 
 /* messages de l'équipe */
 :root body.sidenav .tlist{background:transparent;border:0;display:flex;flex-direction:column;gap:6px}
+@media (max-width:760px){:root body.sidenav .tpane.open .tlist{display:none}}
 :root body.sidenav .trow{background:var(--surface);border:0;border-radius:20px;padding:12px;box-shadow:var(--bshadow)}
 :root body.sidenav .trow.on{box-shadow:0 0 0 2px var(--accent)}
 :root body.sidenav .trow.unread .tx b{font-weight:800}
