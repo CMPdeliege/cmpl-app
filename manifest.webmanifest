@@ -8,9 +8,14 @@
   "display": "standalone",
   "background_color": "#f8f5f0",
   "theme_color": "#702629",
+  "launch_handler": { "client_mode": ["focus-existing", "auto"] },
   "icons": [
     { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
     { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
     { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Le labo est là", "short_name": "Labo", "description": "Prévenir les médecins du passage du laboratoire", "url": "./?raccourci=labo", "icons": [{ "src": "icon-labo-96.png", "sizes": "96x96", "type": "image/png" }] },
+    { "name": "Demander de l'aide", "short_name": "Aide", "description": "Demander un coup de main ou signaler une urgence", "url": "./?raccourci=aide", "icons": [{ "src": "icon-aide-96.png", "sizes": "96x96", "type": "image/png" }] }
   ]
 }

@@ -1064,6 +1064,7 @@ async function loadStaff(){
   if(kidIds.length){ const {data}=await sb.from("children").select("id,first_name,last_name,birth_date,status,created_by").in("id",kidIds); for(const c of data||[]) S.children[c.id]=c; }
   await loadGuardians(Object.keys(S.children||{}));
   await loadLab(); labPrev=S.lab.answers.map(x=>({...x})); labWatch();
+  { const rc=new URLSearchParams(location.search).get("raccourci"); if(rc){ history.replaceState(null,"",location.pathname); setTimeout(()=>runShortcut(rc),300); } }
   { const q=new URLSearchParams(location.search).get("prelevements"); if((q==="oui"||q==="non")&&labPending()){ history.replaceState(null,"",location.pathname); labAnswer(q); } else setTimeout(labPopCheck,500); }
   await loadHelp(); setTimeout(helpPopCheck,600);
   const more=[...new Set([...(S.pendingKids||[]).map(c=>c.created_by),...(S.tasks||[]).map(t=>t.patient_id)].filter(Boolean))].filter(id=>!S.profiles[id]);
@@ -1580,6 +1581,21 @@ function labRing(){ labRingStop(); const c=audioCtx(); if(!c) return;
 }
 function labRingStop(){ if(!LAB_RING) return; const {master,end}=LAB_RING; LAB_RING=null; clearTimeout(end);
   try{ const c=audioCtx(); master.gain.cancelScheduledValues(c.currentTime); master.gain.setValueAtTime(0,c.currentTime); setTimeout(()=>{ try{ master.disconnect(); }catch(e){} },100); }catch(e){} }
+// raccourcis de l'icône de l'app (clic droit dans la barre des tâches Windows) : « Le labo est là » et « Demander de l'aide »
+let lastShortcut={k:"",t:0};
+function runShortcut(k){
+  if(!S.me||S.me.role==="patient"||S.me.status!=="active") return;
+  if(lastShortcut.k===k&&Date.now()-lastShortcut.t<4000) return; lastShortcut={k,t:Date.now()};
+  try{ window.focus(); }catch(e){}
+  if(k==="aide"){ helpAskDialog(); return; }
+  if(k==="labo"){
+    if(!canLab()){ toast("🧪 Prévenir les médecins du passage du labo est réservé à l'accueil."); return; }
+    S.cscreen="labo"; render(); scrollTo(0,0);
+    setTimeout(()=>{ const b=$("#lab-go"); if(b) b.focus(); },400);
+  }
+}
+// app déjà ouverte : le raccourci arrive dans la même fenêtre (Chrome/Edge, launch_handler du manifeste)
+try{ if(window.launchQueue&&launchQueue.setConsumer) launchQueue.setConsumer(p=>{ try{ const u=new URL(p.targetURL); const rc=u.searchParams.get("raccourci"); if(rc) runShortcut(rc); }catch(e){} }); }catch(e){}
 // fenêtre pour le médecin
 const labHidden=new Set();
 let labChimeT=0;
@@ -2769,7 +2785,7 @@ function patientReq(a){
    ===================================================================== */
 // Agenda Rosa des professionnels : chacun s'y connecte avec son propre compte Rosa
 const ROSA_PRO_URL="https://hp-calendar.rosa.be/";
-const APP_VERSION="20261216a";
+const APP_VERSION="20261216b";
 const versionHTML = () => `<p class="hint appver" translate="no">Version ${APP_VERSION}</p>`;
 const ROLE_LABEL={secretariat:"Secrétariat",provider:"Prestataire",admin:"Administrateur",gestion:"Administration",patient:"Patient"};
 const isDesk = () => S.me.role==="secretariat"||S.me.role==="admin";
