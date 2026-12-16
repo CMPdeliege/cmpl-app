@@ -1063,7 +1063,7 @@ async function loadStaff(){
   const kidIds=[...new Set([...S.reqs.map(r=>r.child_id),...(S.tasks||[]).map(t=>t.child_id)].filter(Boolean))].filter(id=>!S.children[id]);
   if(kidIds.length){ const {data}=await sb.from("children").select("id,first_name,last_name,birth_date,status,created_by").in("id",kidIds); for(const c of data||[]) S.children[c.id]=c; }
   await loadGuardians(Object.keys(S.children||{}));
-  await loadLab(); labPrev=S.lab.answers.map(x=>({...x}));
+  await loadLab(); labPrev=S.lab.answers.map(x=>({...x})); labWatch();
   { const q=new URLSearchParams(location.search).get("prelevements"); if((q==="oui"||q==="non")&&labPending()){ history.replaceState(null,"",location.pathname); labAnswer(q); } else setTimeout(labPopCheck,500); }
   await loadHelp(); setTimeout(helpPopCheck,600);
   const more=[...new Set([...(S.pendingKids||[]).map(c=>c.created_by),...(S.tasks||[]).map(t=>t.patient_id)].filter(Boolean))].filter(id=>!S.profiles[id]);
@@ -1535,6 +1535,27 @@ setInterval(()=>{ if(!S.me||S.me.role==="patient"||S.me.status!=="active") retur
   if(canLab()&&labOpen()) labRt();
   if((S.help?.alerts||[]).some(a=>a.sender===S.me.id)) helpRt(); },4000);
 ["visibilitychange","focus"].forEach(ev=>window.addEventListener(ev,()=>{ if(document.hidden||!S.me||S.me.role==="patient"||S.me.status!=="active") return; labRt(); helpRt(); }));
+// veille des médecins : toutes les 5 s, une petite lecture vérifie s'il y a un passage du labo pour moi,
+// au cas où le « temps réel » aurait décroché (veille de l'ordinateur, Wi-Fi…). Le rythme vient d'un worker :
+// contrairement aux minuteries de la page, il n'est pas ralenti quand l'app est réduite ou en arrière-plan.
+let labW=null, labBusy=false;
+async function labTick(){
+  if(labBusy||!S.me||S.me.role==="patient"||S.me.status!=="active"||!S.lab.ok) return; labBusy=true;
+  try{
+    const since=new Date(Date.now()-3*36e5).toISOString();
+    const {data:r}=await sb.from("lab_rounds").select("id,closed_at").gte("started_at",since).order("started_at",{ascending:false}).limit(1);
+    const x=(r||[])[0]||null, cur=S.lab.round;
+    if((x?.id||null)!==(cur?.id||null)||(x?.closed_at||null)!==(cur?.closed_at||null)){ labRt(); return; }
+    if(x&&!x.closed_at){
+      const {data:a}=await sb.from("lab_round_answers").select("answer,away").eq("round_id",x.id).eq("user_id",S.me.id).maybeSingle();
+      const m=S.lab.answers.find(y=>y.user_id===S.me.id)||null;
+      if((a?.answer||null)!==(m?.answer||null)||!!a!==!!m||(a?.away||false)!==(m?.away||false)) labRt();
+    }
+  }catch(e){} finally{ labBusy=false; }
+}
+function labWatch(){ if(labW||IS_NATIVE||!S.me||S.me.role==="patient") return;
+  try{ labW=new Worker("realtime-worker.js"); labW.onmessage=()=>labTick(); labW.postMessage({event:"start",interval:5000}); }
+  catch(e){ setInterval(labTick,5000); labW=true; } }
 function labSummary(){ const A=S.lab.answers, n=k=>A.filter(k).length;
   return {oui:n(a=>a.answer==="oui"),non:n(a=>a.answer==="non"),wait:n(a=>!a.answer&&!a.away),away:n(a=>a.away)}; }
 async function labAnswer(ans,btn){
@@ -1544,10 +1565,25 @@ async function labAnswer(ans,btn){
   toast(ans==="oui"?"🧪 L'accueil sait que vous arrivez.":"🧪 Réponse envoyée : pas de prélèvement.");
   await loadLab(); labPopClose(); render(); stripSync();
 }
+// sonnerie du labo : elle sonne en continu jusqu'à la réponse, et s'arrête d'elle-même après 60 s.
+// Toutes les notes sont programmées d'avance dans l'horloge audio : elle continue même si l'app est réduite
+// (le navigateur ralentit les minuteries des onglets en arrière-plan, pas le son déjà programmé).
+let LAB_RING=null;
+function labRing(){ labRingStop(); const c=audioCtx(); if(!c) return;
+  const master=c.createGain(); master.gain.value=1; master.connect(c.destination);
+  const t0=c.currentTime+0.05, CYCLE=1.6, DUR=60;
+  for(let b=0;b<DUR-0.7;b+=CYCLE) [[0,659],[0.22,880],[0.44,1319]].forEach(([dt,f])=>{
+    const o=c.createOscillator(), g=c.createGain(); o.type="sine"; o.frequency.value=f; const t=t0+b+dt;
+    g.gain.setValueAtTime(0.0001,t); g.gain.exponentialRampToValueAtTime(0.25,t+0.02); g.gain.exponentialRampToValueAtTime(0.0001,t+0.6);
+    o.connect(g); g.connect(master); o.start(t); o.stop(t+0.65); });
+  LAB_RING={master,end:setTimeout(labRingStop,DUR*1000)};
+}
+function labRingStop(){ if(!LAB_RING) return; const {master,end}=LAB_RING; LAB_RING=null; clearTimeout(end);
+  try{ const c=audioCtx(); master.gain.cancelScheduledValues(c.currentTime); master.gain.setValueAtTime(0,c.currentTime); setTimeout(()=>{ try{ master.disconnect(); }catch(e){} },100); }catch(e){} }
 // fenêtre pour le médecin
 const labHidden=new Set();
 let labChimeT=0;
-function labPopClose(){ const d=document.getElementById("labpop"); if(d) d.remove(); clearInterval(labChimeT); blinkTitle(false);
+function labPopClose(){ const d=document.getElementById("labpop"); if(d) d.remove(); clearInterval(labChimeT); labRingStop(); blinkTitle(false);
   navigator.serviceWorker?.getRegistration?.().then(r=>r&&r.getNotifications&&r.getNotifications({tag:"cmpl-labo"}).then(L=>L.forEach(n=>n.close()))).catch(()=>{}); }
 function labPopCheck(){
   if(!labPending()||labHidden.has(S.lab.round.id)){ labPopClose(); return; }
@@ -1560,7 +1596,7 @@ function labPopCheck(){
   d.querySelectorAll("[data-lab]").forEach(b=>b.onclick=()=>labAnswer(b.dataset.lab,b));
   d.querySelector(".labhide").onclick=()=>{ labHidden.add(S.lab.round.id); labPopClose(); render(); };
   try{ navigator.vibrate&&navigator.vibrate([200,100,200]); }catch(e){}
-  chimeLab(); let rep=0; clearInterval(labChimeT); labChimeT=setInterval(()=>{ if(!labPending()||++rep>4){ clearInterval(labChimeT); return; } chimeLab(); },15000);
+  labRing();
   blinkTitle(true,"🧪 Laboratoire !");
   if(appUnfocused()) sysNotify("🧪 Laboratoire – prélèvements ?","Avez-vous des prélèvements à déposer à l'accueil ?","cmpl-labo",[{action:"oui",title:"Oui, j'arrive"},{action:"non",title:"Non, pas de prélèvement"}]);
   setTimeout(()=>{ const b=d.querySelector(".labyes"); if(b) b.focus(); },50);
@@ -2733,7 +2769,7 @@ function patientReq(a){
    ===================================================================== */
 // Agenda Rosa des professionnels : chacun s'y connecte avec son propre compte Rosa
 const ROSA_PRO_URL="https://hp-calendar.rosa.be/";
-const APP_VERSION="20261215d";
+const APP_VERSION="20261216a";
 const versionHTML = () => `<p class="hint appver" translate="no">Version ${APP_VERSION}</p>`;
 const ROLE_LABEL={secretariat:"Secrétariat",provider:"Prestataire",admin:"Administrateur",gestion:"Administration",patient:"Patient"};
 const isDesk = () => S.me.role==="secretariat"||S.me.role==="admin";
