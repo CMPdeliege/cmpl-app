@@ -2224,7 +2224,7 @@ function patientHome(a){
   <div class="list" style="margin-bottom:26px">${meds.length?meds.map(m=>`<div class="medrow"><div class="ic">${IC.prescription}</div><div><b>${esc(m.label)}</b><small>${m.child_id?`Pour ${esc(childFirst(m.child_id))} · `:fk.length?"Pour moi · ":""}Dernière prescription ${fmt(m.last_granted_at)} · ${m.times_granted} fois</small></div><div class="acts"><button class="mini" data-renew="${esc(m.label)}" data-renewkid="${m.child_id||""}">Renouveler</button><button class="linkbtn" style="font-size:12px;color:var(--muted)" data-forget="${m.id}">Retirer</button></div></div>`).join(""):`<div class="empty">Vos médicaments apparaîtront ici après votre première prescription accordée.</div>`}</div>`;
   const eve=new Date().getHours()>=18||new Date().getHours()<5;
   a.innerHTML=`<div class="phero">${topBar()}
-  <div class="phello"><div><h1 class="hello">${eve?"Bonsoir":"Bonjour"} ${esc(S.me.first_name||"")}</h1>
+  <div class="phello"><div><h1 class="hello">${eve?"Bonsoir":"Bonjour"} ${esc(S.me.first_name||"")}</h1>${festLineHTML()}
   <p class="sub openst ${isOpen(new Date())?"on":""}"><span class="odot" aria-hidden="true"></span>${esc(openStatusText())}</p></div>${eve?MOON_SVG:SUN_SVG}</div></div>
   ${annBannerHTML()}
   ${photosCarouselHTML()}
@@ -2785,7 +2785,7 @@ function patientReq(a){
    ===================================================================== */
 // Agenda Rosa des professionnels : chacun s'y connecte avec son propre compte Rosa
 const ROSA_PRO_URL="https://hp-calendar.rosa.be/";
-const APP_VERSION="20261216c";
+const APP_VERSION="20261217a";
 const versionHTML = () => `<p class="hint appver" translate="no">Version ${APP_VERSION}</p>`;
 const ROLE_LABEL={secretariat:"Secrétariat",provider:"Prestataire",admin:"Administrateur",gestion:"Administration",patient:"Patient"};
 const isDesk = () => S.me.role==="secretariat"||S.me.role==="admin";
@@ -4095,7 +4095,7 @@ function dashHTML(){
   return `<div class="dash">
   <div class="dbhead joyhero">${seasonDeco()}
     <div class="dbh"><p class="greet"><span class="joyav" style="background:${esc(fl.color||"#ffe3d6")}" title="Votre emoji (Réglages)">${fl.emoji||"🙂"}</span>${greetWord()} ${esc(S.me.first_name||"")} 👋 <b class="dday">${now.toLocaleDateString(LOC,{weekday:"long",day:"numeric",month:"long"}).replace(/^./,c=>c.toUpperCase())}</b>
-      ${isOpen(now)?'<span class="state on">Centre ouvert</span>':`<span class="state off">Fermé · réouverture ${fmtWhen(nextOpen(now))}</span>`}</p>
+      ${isOpen(now)?'<span class="state on">Centre ouvert</span>':`<span class="state off">Fermé · réouverture ${fmtWhen(nextOpen(now))}</span>`}</p>${festLineHTML()}
       <p class="joyline">💭 ${esc(joyLine())}</p></div>
     <div class="dquick"><button type="button" class="btn" data-cs="compose">${SI.pen}<span>Écrire à un patient</span></button><button type="button" class="btn ghost" data-dnew="task">＋ Tâche</button>${canExam()?`<button type="button" class="btn ghost" data-dnew="exam">🧪 Examen</button>`:""}<button type="button" class="btn ghost" data-rosa>${SI.cal}<span>Rosa</span></button></div></div>
   ${scTilesHTML()}
@@ -5339,6 +5339,31 @@ function rxBatchHTML(){
    ${L.map(r=>`<div class="rxb"><div><b>${esc(reqName(r))}</b><small>${(r.request_items||[]).map(i=>esc(i.label)+(i.quantity>1?` ×${i.quantity}`:"")).join(" · ")}</small></div><div class="rxbact"><button class="btn small" data-rxok="${r.id}">Accorder</button><button class="btn ghost small" data-sel="${r.id}">Ouvrir</button></div></div>`).join("")}</section>`; }
 // Téléphone : d'abord la liste de toutes les demandes, puis la demande choisie en plein écran
 const inboxNarrow = () => innerWidth<=760;
+
+/* ---------- Décoration de fin d'année (jusqu'au 10 janvier 2027 inclus) ---------- */
+const FEST_FROM=new Date(2026,11,1), FEST_END=new Date(2027,0,11);
+const festOn = () => { const n=new Date(); return n>=FEST_FROM&&n<FEST_END; };
+const festMsg = () => new Date()<new Date(2027,0,1)?["🎄","Joyeuses fêtes !"]:["✨","Bonne année 2027 !"];
+const festSnowOff = () => { try{ return localStorage.getItem("cmpl_nosnow")==="1"; }catch(e){ return false; } };
+function festSetup(){
+  if(!festOn()||document.querySelector(".festlights")) return;
+  document.body.classList.add("fest");
+  const g=document.createElement("div"); g.className="festlights"; g.setAttribute("aria-hidden","true"); document.body.appendChild(g);
+  festSnow();
+}
+function festSnow(){
+  document.querySelector(".festsnow")?.remove();
+  if(!festOn()||festSnowOff()) return;
+  const w=document.createElement("div"); w.className="festsnow"; w.setAttribute("aria-hidden","true");
+  let h=""; for(let i=0;i<16;i++){ const x=Math.round(Math.random()*100), d=(9+Math.random()*9).toFixed(1), dl=(-Math.random()*18).toFixed(1), z=(8+Math.random()*10).toFixed(0), dr=Math.round(Math.random()*60-30);
+    h+=`<i style="left:${x}%;font-size:${z}px;animation-duration:${d}s;animation-delay:${dl}s;--dr:${dr}px">❄</i>`; }
+  w.innerHTML=h; document.body.appendChild(w);
+}
+function festLineHTML(){ if(!festOn()) return "";
+  return `<p class="festline"><span aria-hidden="true">${festMsg()[0]}</span><span>${festMsg()[1]}</span><button type="button" class="linkbtn" data-festsnow>${festSnowOff()?"Remettre la neige":"Couper la neige"}</button></p>`; }
+document.addEventListener("click",e=>{ const b=e.target.closest("[data-festsnow]"); if(!b) return; e.preventDefault();
+  try{ localStorage.setItem("cmpl_nosnow",festSnowOff()?"0":"1"); }catch(err){} festSnow(); render(); });
+festSetup(); setInterval(()=>{ if(!festOn()){ document.body.classList.remove("fest"); document.querySelectorAll(".festlights,.festsnow").forEach(x=>x.remove()); } },36e5);
 const greetWord = () => { const h=new Date().getHours(); return h<18?"Bonjour":"Bonsoir"; };
 function inboxHTML(){
   const opts=scopeOpts();
@@ -5366,7 +5391,7 @@ function inboxHTML(){
   else { for(let g=0;g<4;g++){ const L=list.filter(r=>reqGroup(r)===g); if(!L.length) continue;
       if(g===3){ body+=`<button type="button" class="igroup g3 itoggle" id="i-wait" aria-expanded="${!!S.showWait}"><span>${IGROUPS[3][1]} <b>${L.length}</b></span><span>${S.showWait?"masquer ‹":"afficher ›"}</span></button>${S.showWait?L.map(irowHTML).join(""):""}`; }
       else body+=`<div class="igroup g${g}">${IGROUPS[g][1]} <b>${L.length}</b></div>${L.map(irowHTML).join("")}`; } }
-  return `${dopen?`<button type="button" class="ibackbar" id="i-back">${IC.back}<span>Toutes les demandes</span></button>`:""}<div class="chead${hid}"><div><p class="greet">${greetWord()} ${esc(S.me.first_name||"")} 👋</p><h1>${SCOPE_TITLE[S.scope]||"Demandes"}</h1>
+  return `${dopen?`<button type="button" class="ibackbar" id="i-back">${IC.back}<span>Toutes les demandes</span></button>`:""}<div class="chead${hid}"><div><p class="greet">${greetWord()} ${esc(S.me.first_name||"")} 👋</p>${festLineHTML()}<h1>${SCOPE_TITLE[S.scope]||"Demandes"}</h1>
    <p>${now.toLocaleDateString(LOC,{weekday:"long",day:"numeric",month:"long"})} · ${isOpen(now)?'<span class="state on">Ouvert</span>':`<span class="state off">Fermé · réouverture ${fmtWhen(nextOpen(now))}</span>`} · ${todo.length?`<b>${todo.length}</b> demande${todo.length>1?"s":""} attend${todo.length>1?"ent":""} une réponse${urg?`, dont <b class="urgtxt">${urg} urgente${urg>1?"s":""}</b>`:""}`:"aucune demande en attente"}</p></div></div>
   <div class="ibar${hid}"><input id="i-q" type="search" class="isearch" placeholder="🔎 Rechercher un patient…" value="${esc(S.iq||"")}" aria-label="Rechercher un patient">
    ${opts.length>1?`<div class="seg" role="group" aria-label="Quelles demandes">${opts.map(([k,l])=>`<button data-scope="${k}" aria-pressed="${S.scope===k}">${l}</button>`).join("")}</div>`:""}
