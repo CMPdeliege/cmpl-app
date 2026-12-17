@@ -605,13 +605,13 @@ function composerHTML(key){
   if(S.shareFile&&!(S.pend&&S.pend.key===key)&&/^[stk]\d/.test(key)){ clearPend(); S.pend={...S.shareFile,key}; S.shareFile=null; }
   const draft=S.drafts[key]||"", pf=S.pend&&S.pend.key===key?S.pend:null, tpl=/^s\d/.test(key);
   return `<div class="chatbar" id="chatbar">${replyBarHTML(key)}
-   ${pf?`<div class="attprev">${pf.kind==="image"?`<img src="${pf.url}" alt="">`:IC.doc}<span><b>${esc(pf.name)}</b><small>${kb(pf.blob.size)} · prêt à envoyer</small></span><button type="button" class="btn ghost small attpeek" id="c-peek" aria-label="Voir la pièce jointe avant l'envoi">👁 Voir</button><button type="button" class="cbtn sm" id="c-unatt" aria-label="Retirer la pièce jointe">✕</button></div>`:""}
+   ${pendList(key).map((x,i)=>`<div class="attprev">${x.kind==="image"?`<img src="${x.url}" alt="">`:IC.doc}<span><b>${esc(x.name)}</b><small>${kb(x.blob.size)} · prêt à envoyer</small></span><button type="button" class="btn ghost small attpeek" data-ppeek="${i}" aria-label="Voir la pièce jointe avant l'envoi">👁 Voir</button><button type="button" class="cbtn sm" data-punatt="${i}" aria-label="Retirer la pièce jointe">✕</button></div>`).join("")}${pendList(key).length>1?`<p class="hint small attn">${pendList(key).length} pièces jointes : elles partiront ensemble, le texte avec la première.</p>`:""}
    <div class="cbrow" id="cbrow">
     <button type="button" class="cbtn" id="c-att" aria-label="Joindre une photo ou un PDF" title="Photo ou PDF">${IC.clip}</button>
     <button type="button" class="cbtn" id="c-scan" aria-label="Scanner un document" title="Scanner un document">${IC.scan}</button>
     <button type="button" class="cbtn emob" id="c-emo" aria-label="Emojis" title="Emojis" aria-haspopup="true">🙂</button>
     ${tpl?`<button type="button" class="cbtn tplb" id="c-tpl" aria-label="Réponses types" title="Réponses types" aria-haspopup="true">${SI.tpl}</button><button type="button" class="cbtn" id="c-fiche" aria-label="Joindre une fiche conseil" title="Fiche conseil (PDF)">📋</button>`:""}
-    <input type="file" id="c-file" accept="image/*,application/pdf" hidden>
+    <input type="file" id="c-file" accept="image/*,application/pdf" multiple hidden>
     <textarea id="c-text" rows="1" maxlength="4000" placeholder="${pf?"Ajouter un message (facultatif)":"Écrire un message"}" aria-label="Message">${esc(draft)}</textarea>
     <button type="button" class="cbtn go" id="c-go"></button>
    </div>
@@ -641,16 +641,21 @@ function bindComposer(key, send, onInput){
     const off=ev=>{ if(!pop.contains(ev.target)&&ev.target!==emo){ pop.remove(); document.removeEventListener("click",off); } }; setTimeout(()=>document.addEventListener("click",off),0);
     const esc_=ev=>{ if(ev.key==="Escape"){ pop.remove(); document.removeEventListener("keydown",esc_); } }; document.addEventListener("keydown",esc_); };
   $("#c-att").onclick=()=>file.click();
-  $("#c-scan").onclick=()=>openScanner(pend=>{ clearPend(); S.pend={...pend,key}; render(); $("#c-text")?.focus({preventScroll:true}); });
-  file.onchange=async()=>{ const f=file.files[0]; file.value=""; if(!f) return;
-    try{ clearPend(); S.pend=await prepFile(f,key); render(); $("#c-text")?.focus({preventScroll:true}); }catch(e){ toast(e.message); } };
-  const un=$("#c-unatt"); if(un) un.onclick=()=>{ clearPend(); render(); };
-  const pk=$("#c-peek"); if(pk) pk.onclick=()=>previewPend(S.pend);
-  const fi=$("#c-fiche"); if(fi) fi.onclick=()=>pickFiche(async p=>{ clearPend(); S.pend={...p,key}; render(); $("#c-text")?.focus({preventScroll:true}); });
+  $("#c-scan").onclick=()=>openScanner(pend=>{ addPend({...pend,key},key); render(); $("#c-text")?.focus({preventScroll:true}); });
+  file.onchange=async()=>{ const fs=[...file.files]; file.value=""; if(!fs.length) return;
+    for(const f of fs){ if(pendList(key).length>=PEND_MAX){ toast(`${PEND_MAX} pièces jointes au maximum par envoi.`); break; }
+      try{ addPend(await prepFile(f,key),key); }catch(e){ toast(e.message); } }
+    render(); $("#c-text")?.focus({preventScroll:true}); };
+  $$("[data-punatt]").forEach(b=>b.onclick=()=>{ dropPend(key,+b.dataset.punatt); render(); });
+  $$("[data-ppeek]").forEach(b=>b.onclick=()=>previewPend(pendList(key)[+b.dataset.ppeek]));
+  const fi=$("#c-fiche"); if(fi) fi.onclick=()=>pickFiche(async p=>{ addPend({...p,key},key); render(); $("#c-text")?.focus({preventScroll:true}); });
   go.onclick=async()=>{
     if(go.dataset.mode==="mic") return startRec(key, send);
-    go.disabled=true; const pend=S.pend&&S.pend.key===key?S.pend:null;
-    const ok=await send(ta.value.trim(), pend); if(!ok&&document.body.contains(go)) go.disabled=false;
+    go.disabled=true; const list=pendList(key), pend=list[0]||null;
+    let ok=await send(ta.value.trim(), pend);
+    // plusieurs pièces jointes : le texte part avec la première, les suivantes juste après, dans l'ordre
+    for(let i=1;ok&&i<list.length;i++){ ok=await send("", list[i]); if(!ok) toast(`${list.length-i} pièce(s) jointe(s) non envoyée(s). Réessayez.`); }
+    if(!ok&&document.body.contains(go)) go.disabled=false;
     else if(ok&&S.replyTo&&S.replyTo.key===key){ S.replyTo=null; $("#replybar")?.remove(); } };
   ta.onkeydown=e=>{ if(e.key==="Enter"&&!e.shiftKey&&matchMedia("(pointer:fine)").matches){ e.preventDefault(); if(go.dataset.mode==="send"&&!go.disabled) go.click(); } };
 }
@@ -697,7 +702,13 @@ function shareSheet(){
     render(); scrollTo(0,0); });
 }
 document.addEventListener("visibilitychange",()=>{ if(!document.hidden) setTimeout(shareTake,400); });
-function clearPend(){ if(S.pend&&S.pend.url) URL.revokeObjectURL(S.pend.url); S.pend=null; }
+function clearPend(){ for(const p of [S.pend,...(S.pendX||[])]) if(p&&p.url) try{ URL.revokeObjectURL(p.url); }catch(e){} S.pend=null; S.pendX=[]; }
+// pièces jointes en attente dans la barre d'écriture : la première dans S.pend (comme avant), les autres dans S.pendX
+const PEND_MAX=5;
+function pendList(key){ return S.pend&&S.pend.key===key?[S.pend,...(S.pendX||[]).filter(x=>x.key===key)]:[]; }
+function addPend(p,key){ p.key=key; if(!(S.pend&&S.pend.key===key)){ clearPend(); S.pend=p; } else if(pendList(key).length<PEND_MAX) (S.pendX||(S.pendX=[])).push(p); else toast(`${PEND_MAX} pièces jointes au maximum par envoi.`); }
+function dropPend(key,i){ const L=pendList(key), x=L[i]; if(!x) return; if(x.url) try{ URL.revokeObjectURL(x.url); }catch(e){}
+  if(i===0){ const rest=(S.pendX||[]).filter(y=>y.key===key); S.pend=rest.shift()||null; S.pendX=rest; } else S.pendX=(S.pendX||[]).filter(y=>y!==x); }
 async function prepFile(f,key){
   const isPdf=f.type==="application/pdf"||/\.pdf$/i.test(f.name);
   if(isPdf){ if(f.size>5*1048576) throw new Error("Ce PDF est trop lourd (5 Mo maximum).");
@@ -937,7 +948,7 @@ async function startRec(key, send){
     an=ac.createAnalyser(); an.fftSize=512; ac.createMediaStreamSource(stream).connect(an); buf=new Uint8Array(an.fftSize); }catch(e){ ac=null; }
   const chunks=[], t0=Date.now(); mr.ondataavailable=e=>{ if(e.data&&e.data.size) chunks.push(e.data); };
   REC={mr,stream,tick:null,ac}; S.rec=true;
-  $("#cbrow").hidden=true; $("#recbar").hidden=false; const at=$("#chatbar .attprev"); if(at) at.hidden=true;
+  $("#cbrow").hidden=true; $("#recbar").hidden=false; document.querySelectorAll("#chatbar .attprev,#chatbar .attn").forEach(at=>at.hidden=true);
   let ms=0, secs=0;
   const finish=doSend=>{ if(!REC||REC.mr!==mr) return; clearInterval(REC.tick); ms=Date.now()-t0; secs=Math.max(1,Math.round(ms/1000));
     mr.onstop=async()=>{ stream.getTracks().forEach(t=>t.stop()); const measured=!!(ac&&ac.state==="running"); try{ ac&&ac.close(); }catch(e){} REC=null; S.rec=false;
@@ -2785,7 +2796,7 @@ function patientReq(a){
    ===================================================================== */
 // Agenda Rosa des professionnels : chacun s'y connecte avec son propre compte Rosa
 const ROSA_PRO_URL="https://hp-calendar.rosa.be/";
-const APP_VERSION="20261217a";
+const APP_VERSION="20261217b";
 const versionHTML = () => `<p class="hint appver" translate="no">Version ${APP_VERSION}</p>`;
 const ROLE_LABEL={secretariat:"Secrétariat",provider:"Prestataire",admin:"Administrateur",gestion:"Administration",patient:"Patient"};
 const isDesk = () => S.me.role==="secretariat"||S.me.role==="admin";
