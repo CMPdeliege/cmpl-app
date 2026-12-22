@@ -2854,7 +2854,7 @@ function patientReq(a){
    ===================================================================== */
 // Agenda Rosa des professionnels : chacun s'y connecte avec son propre compte Rosa
 const ROSA_PRO_URL="https://hp-calendar.rosa.be/";
-const APP_VERSION="20261222a";
+const APP_VERSION="20261222b";
 const versionHTML = () => `<p class="hint appver" translate="no">Version ${APP_VERSION}</p>`;
 const ROLE_LABEL={secretariat:"Secrétariat",provider:"Prestataire",admin:"Administrateur",gestion:"Administration",patient:"Patient"};
 const isDesk = () => S.me.role==="secretariat"||S.me.role==="admin";
@@ -3575,6 +3575,7 @@ function fbAuthor(f){ if(!f.user_id) return "Compte supprimé"; if(f.user_id===S
   const t=(S.team||[]).find(x=>x.id===f.user_id); if(t) return staffName(f.user_id)+" · "+(ROLE_LABEL[t.role]||"équipe");
   const pn=S.profiles[f.user_id]?patientName(f.user_id):(S.fbNames||{})[f.user_id];
   return pn?pn+" · patient":"Compte introuvable (supprimé ?)"; }
+const fbIsPatient = f => !!f.user_id&&f.user_id!==S.me.id&&!(S.team||[]).some(t=>t.id===f.user_id)&&!!(S.profiles[f.user_id]||(S.fbNames||{})[f.user_id]);
 function feedbackHTML(){
   if(!S.fbLoaded) return `<div class="chead"><div><h1>Suggestions et problèmes</h1></div></div><div class="empty">Chargement…</div>`;
   const F=S.fbFilter, all=S.feedback||[], L=all.filter(f=>F==="tout"||f.status===F);
@@ -3587,12 +3588,23 @@ function feedbackHTML(){
      <p class="fbwho"><b>${esc(fbAuthor(f))}</b></p><p class="fbbody" dir="auto">${esc(f.body)}</p>
      <p class="hint small" translate="no">${[f.screen?"Écran : "+f.screen:"",f.app_version?"Version "+f.app_version:"",f.device||""].filter(Boolean).map(esc).join(" · ")}</p>
      <label class="fld">Note (visible par l'administrateur uniquement)<input data-fbn="${f.id}" maxlength="500" value="${esc(f.admin_note||"")}" placeholder="Ex. corrigé dans la version du 30/10"></label>
-     <div class="btnrow">${f.status!=="vu"?`<button type="button" class="btn ghost" data-fbs="${f.id}:vu">Marquer vu</button>`:""}${f.status!=="fait"?`<button type="button" class="btn" data-fbs="${f.id}:fait">Fait ✓</button>`:`<button type="button" class="btn ghost" data-fbs="${f.id}:nouveau">Rouvrir</button>`}</div></section>`).join("")||`<div class="empty">${F==="nouveau"?"Rien de nouveau.":"Aucun message ici."}</div>`}</div>`;
+     <div class="btnrow">${fbIsPatient(f)?`<button type="button" class="btn ghost" data-fbreply="${f.id}">✉️ Répondre</button>`:""}${f.status!=="vu"?`<button type="button" class="btn ghost" data-fbs="${f.id}:vu">Marquer vu</button>`:""}${f.status!=="fait"?`<button type="button" class="btn" data-fbs="${f.id}:fait">Fait ✓</button>`:`<button type="button" class="btn ghost" data-fbs="${f.id}:nouveau">Rouvrir</button>`}</div></section>`).join("")||`<div class="empty">${F==="nouveau"?"Rien de nouveau.":"Aucun message ici."}</div>`}</div>`;
 }
 function bindFeedback(){
   if(!S.fbLoaded){ loadFeedback().then(()=>{ if(S.cscreen==="feedback") render(); }); return; }
   $("#fb-mine").onclick=()=>openFeedback();
   $$("[data-fbf]").forEach(b=>b.onclick=()=>{ S.fbFilter=b.dataset.fbf; render(); });
+  $$("[data-fbreply]").forEach(b=>b.onclick=async()=>{ const f=S.feedback.find(x=>x.id===+b.dataset.fbreply); if(!f) return; b.disabled=true;
+    const {data:pt,error}=await sb.from("profiles").select("id,first_name,last_name,birth_date,phone,role,status").eq("id",f.user_id).maybeSingle();
+    b.disabled=false;
+    if(error||!pt||pt.role!=="patient"){ toast("Ce compte patient est introuvable."); return; }
+    if(pt.status!=="active"){ toast("Ce compte patient n'est pas actif : impossible de lui écrire dans l'app."); return; }
+    const ex=String(f.body||"").replace(/\s+/g," ").trim(), q=ex.length>140?ex.slice(0,139)+"…":ex;
+    S.compose={patient:{id:pt.id,first_name:pt.first_name,last_name:pt.last_name,birth_date:pt.birth_date,phone:pt.phone},subject:"Information",
+      body:`Bonjour ${pt.first_name||""},\n\nMerci pour votre message envoyé via l'app (« ${q} »).\n\n`,files:[],reply:true,q:""};
+    try{ await loadAvatars([pt.id]); }catch(e){}
+    S.cscreen="compose"; render(); scrollTo(0,0);
+    setTimeout(()=>{ const t=$("#cp-body"); if(t){ t.focus(); t.setSelectionRange(t.value.length,t.value.length); } },60); });
   $$("[data-fbs]").forEach(b=>b.onclick=async()=>{ const [id,st]=b.dataset.fbs.split(":"), f=S.feedback.find(x=>x.id===+id), note=$(`[data-fbn="${id}"]`)?.value||"";
     b.disabled=true; if(await run(()=>sb.rpc("set_feedback_status",{p_id:+id,p_status:st,p_note:note}),st==="fait"?"Classé « fait »":st==="vu"?"Marqué vu":"Rouvert")){ f.status=st; f.admin_note=note.trim()||null; render(); } else b.disabled=false; });
   $$("[data-fbn]").forEach(i=>i.onchange=async()=>{ const f=S.feedback.find(x=>x.id===+i.dataset.fbn); if(!f) return;
