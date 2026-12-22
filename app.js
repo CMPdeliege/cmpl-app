@@ -2854,7 +2854,7 @@ function patientReq(a){
    ===================================================================== */
 // Agenda Rosa des professionnels : chacun s'y connecte avec son propre compte Rosa
 const ROSA_PRO_URL="https://hp-calendar.rosa.be/";
-const APP_VERSION="20261221b";
+const APP_VERSION="20261222a";
 const versionHTML = () => `<p class="hint appver" translate="no">Version ${APP_VERSION}</p>`;
 const ROLE_LABEL={secretariat:"Secrétariat",provider:"Prestataire",admin:"Administrateur",gestion:"Administration",patient:"Patient"};
 const isDesk = () => S.me.role==="secretariat"||S.me.role==="admin";
@@ -3565,11 +3565,16 @@ function openFeedback(kind0){
 // écran de l'administrateur : toutes les suggestions et les problèmes signalés
 S.fbFilter="nouveau";
 async function loadFeedback(){ const {data,error}=await sb.from("feedback").select("*").order("created_at",{ascending:false}).limit(500);
-  S.fbOk=!error; S.feedback=error?[]:(data||[]); S.fbLoaded=true; }
+  S.fbOk=!error; S.feedback=error?[]:(data||[]); S.fbLoaded=true;
+  // nom des expéditeurs qui ne sont pas déjà chargés (patient sans demande en cours, par exemple)
+  const ids=[...new Set(S.feedback.map(f=>f.user_id).filter(id=>id&&!S.profiles[id]&&!(S.team||[]).some(t=>t.id===id)&&!(S.fbNames||{})[id]))];
+  if(ids.length){ try{ const {data:P}=await sb.from("profiles").select("id,first_name,last_name").in("id",ids);
+    S.fbNames=S.fbNames||{}; (P||[]).forEach(x=>S.fbNames[x.id]=`${x.first_name||""} ${x.last_name||""}`.trim()); }catch(e){} } }
 const fbNew = () => (S.feedback||[]).filter(f=>f.status==="nouveau").length;
 function fbAuthor(f){ if(!f.user_id) return "Compte supprimé"; if(f.user_id===S.me.id) return "Vous";
   const t=(S.team||[]).find(x=>x.id===f.user_id); if(t) return staffName(f.user_id)+" · "+(ROLE_LABEL[t.role]||"équipe");
-  const pn=patientName(f.user_id); return (pn&&pn!=="?"?pn:"Un patient")+" · patient"; }
+  const pn=S.profiles[f.user_id]?patientName(f.user_id):(S.fbNames||{})[f.user_id];
+  return pn?pn+" · patient":"Compte introuvable (supprimé ?)"; }
 function feedbackHTML(){
   if(!S.fbLoaded) return `<div class="chead"><div><h1>Suggestions et problèmes</h1></div></div><div class="empty">Chargement…</div>`;
   const F=S.fbFilter, all=S.feedback||[], L=all.filter(f=>F==="tout"||f.status===F);
