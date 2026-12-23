@@ -441,10 +441,17 @@ function reqUnreadFrom(r, viewer, mine){
   if(ms.length) seenSet(k,ms[ms.length-1].created_at);
   return UNREAD[k];
 }
+// double casquette : un administrateur peut signer au nom de l'Administration (migration 112)
+const ADMIN_SIGN="Administration du Centre Médical Prince de Liège";
+const canSignAdmin = () => !!S.me&&S.me.role==="admin";
+let SIGN_AS=null;   // "admin" pendant un envoi signé Administration
+const signArg = () => SIGN_AS==="admin"?{p_as:"admin"}:{};
+function signPickHTML(id,val){ if(!canSignAdmin()) return "";
+  return `<label class="signpick" for="${id}"><span>Signer :</span><select id="${id}"><option value="moi"${val!=="admin"?" selected":""}>${esc(S.me.provider_id?provName(S.me.provider_id):"Mon nom")}</option><option value="admin"${val==="admin"?" selected":""}>${ADMIN_SIGN}</option></select></label>`; }
 function chatName(m, r, viewer){
   return viewer==="patient" ? (m.from_patient?"":m.author_label)
     : m.from_patient ? `${patientName(r.patient_id)} · ${r.child_id?"parent":"patient"}`
-    : (m.author_id&&(S.team||[]).some(t=>t.id===m.author_id) ? staffName(m.author_id) : (m.author_label||"Le centre")); }
+    : (m.author_id&&(S.team||[]).some(t=>t.id===m.author_id) ? staffName(m.author_id)+(m.author_label===ADMIN_SIGN?" · au nom de l'Administration":"") : (m.author_label||"Le centre")); }
 function chatHTML(r, viewer){
   // équipe : seuls MES messages sont à droite ; ceux des collègues et du patient sont à gauche, avec le nom
   const mine = m => viewer==="patient" ? m.from_patient : (!m.from_patient && (m.author_id ? m.author_id===S.me.id : false));
@@ -470,7 +477,7 @@ function chatHTML(r, viewer){
     const col = viewer!=="patient" && !me && !m.from_patient;
     const showBody = !(atts.length && AUTO_BODY.test(m.body));
     const q = m.reply_to ? allM.find(x=>x.id===m.reply_to) : null;
-    h+=`<div class="msg ${me?"me":"them"}" data-mk="r:${m.id}">${showName?`<small class="who${col?" colwho":""}">${viewer==="patient"&&!m.from_patient&&AV.get(m.author_id)?avatarHTML(AV.get(m.author_id),name,22):""}${esc(name)}</small>`:""}<div class="bubw"><div class="bub ${me?"me":"bot"}${col?" col":""}${atts.length?" hasatt":""}">${m.reply_to?quoteHTML("r",q,q?(mine(q)?"Vous":chatName(q,r,viewer)||"Le centre"):""):""}${atts.map(attHTML).join("")}${showBody?`<div class="txt" dir="auto" translate="${AUTO_BODY.test(m.body)?"yes":"no"}">${esc(m.body)}</div>`:""}<span class="t">${m.edited_at?(viewer==="patient"?`<span class="medit" title="Corrigé ${esc(fmt(m.edited_at))}">modifié · </span>`:`<button type="button" class="medit" data-mhist="patient:${m.id}" title="Voir l'historique des modifications">modifié</button> · `):""}${hm(m.created_at)}</span></div>${RX_OK?`<button type="button" class="mact" data-mact="r:${m.id}" aria-label="Répondre ou réagir" title="Répondre ou réagir">${SI.react}</button>`:""}</div>${reactsHTML("r",m.id,m.message_reactions,r)}</div>`;
+    h+=`<div class="msg ${me?"me":"them"}" data-mk="r:${m.id}">${showName?`<small class="who${col?" colwho":""}">${viewer==="patient"&&!m.from_patient&&m.author_label!==ADMIN_SIGN&&AV.get(m.author_id)?avatarHTML(AV.get(m.author_id),name,22):""}${esc(name)}</small>`:""}<div class="bubw"><div class="bub ${me?"me":"bot"}${col?" col":""}${atts.length?" hasatt":""}">${m.reply_to?quoteHTML("r",q,q?(mine(q)?"Vous":chatName(q,r,viewer)||"Le centre"):""):""}${atts.map(attHTML).join("")}${showBody?`<div class="txt" dir="auto" translate="${AUTO_BODY.test(m.body)?"yes":"no"}">${esc(m.body)}</div>`:""}<span class="t">${m.edited_at?(viewer==="patient"?`<span class="medit" title="Corrigé ${esc(fmt(m.edited_at))}">modifié · </span>`:`<button type="button" class="medit" data-mhist="patient:${m.id}" title="Voir l'historique des modifications">modifié</button> · `):""}${hm(m.created_at)}</span></div>${RX_OK?`<button type="button" class="mact" data-mact="r:${m.id}" aria-label="Répondre ou réagir" title="Répondre ou réagir">${SI.react}</button>`:""}</div>${reactsHTML("r",m.id,m.message_reactions,r)}</div>`;
   }
   while(ui<upds.length) putUpd(upds[ui++]);
   if(r.purged_at) h+=`<div class="sys">Le contenu de cette conversation a été effacé le ${fmtDate(r.purged_at)} pour protéger les données${viewer==="patient"?" de santé":" du patient"}.</div>`;
@@ -924,7 +931,7 @@ const blobToB64 = b => new Promise((ok,ko)=>{ const fr=new FileReader(); fr.onlo
 async function uploadAtt(reqId, pend, caption){
   toast(pend.kind==="audio"?"Envoi du message vocal…":"Envoi en cours…");
   const data=await blobToB64(pend.blob);
-  return run(()=>sb.rpc("send_attachment",{p_request:reqId,p_mime:pend.mime,p_name:pend.name,p_data:data,p_caption:caption||null,p_duration:pend.duration||null}),"Envoyé");
+  return run(()=>sb.rpc("send_attachment",{p_request:reqId,p_mime:pend.mime,p_name:pend.name,p_data:data,p_caption:caption||null,p_duration:pend.duration||null,...signArg()}),"Envoyé");
 }
 // Message vocal : un appui pour commencer, un appui pour envoyer (ou la corbeille pour annuler)
 let REC=null;
@@ -2854,7 +2861,7 @@ function patientReq(a){
    ===================================================================== */
 // Agenda Rosa des professionnels : chacun s'y connecte avec son propre compte Rosa
 const ROSA_PRO_URL="https://hp-calendar.rosa.be/";
-const APP_VERSION="20261222b";
+const APP_VERSION="20261223a";
 const versionHTML = () => `<p class="hint appver" translate="no">Version ${APP_VERSION}</p>`;
 const ROLE_LABEL={secretariat:"Secrétariat",provider:"Prestataire",admin:"Administrateur",gestion:"Administration",patient:"Patient"};
 const isDesk = () => S.me.role==="secretariat"||S.me.role==="admin";
@@ -3600,7 +3607,7 @@ function bindFeedback(){
     if(error||!pt||pt.role!=="patient"){ toast("Ce compte patient est introuvable."); return; }
     if(pt.status!=="active"){ toast("Ce compte patient n'est pas actif : impossible de lui écrire dans l'app."); return; }
     const ex=String(f.body||"").replace(/\s+/g," ").trim(), q=ex.length>140?ex.slice(0,139)+"…":ex;
-    S.compose={patient:{id:pt.id,first_name:pt.first_name,last_name:pt.last_name,birth_date:pt.birth_date,phone:pt.phone},subject:"Information",
+    S.compose={patient:{id:pt.id,first_name:pt.first_name,last_name:pt.last_name,birth_date:pt.birth_date,phone:pt.phone},subject:"Information",as:canSignAdmin()?"admin":"moi",
       body:`Bonjour ${pt.first_name||""},\n\nMerci pour votre message envoyé via l'app (« ${q} »).\n\n`,files:[],reply:true,q:""};
     try{ await loadAvatars([pt.id]); }catch(e){}
     S.cscreen="compose"; render(); scrollTo(0,0);
@@ -5528,6 +5535,7 @@ function detailHTML(){
    ${msgsOf(r).length||(r.request_updates||[]).length||r.purged_at||!open?chatHTML(r,"centre"):""}
    ${open?`${isRx?`<div class="rx"><p class="hint" style="margin:0">Décision par médicament</p>${todo.map(it=>`<div class="rxrow"><span>${esc(it.label)}<b class="qty">${qtyText(it.quantity||1)}</b></span><div class="decs"><button class="dec ok" aria-pressed="${dec[it.id]==="accorde"}" data-dec="${it.id}:accorde">Accorder</button><button class="dec no" aria-pressed="${dec[it.id]==="refuse"}" data-dec="${it.id}:refuse">Refuser</button></div></div>`).join("")}</div>`:""}
    ${r.child_id?`<p class="kidnote">👪 Compte enfant : votre réponse sera lue par ${guardianPlural(r.child_id)?"ses parents":"son parent"}, ${esc(guardianNames(r.child_id,r.patient_id))}.</p>`:""}
+   ${signPickHTML("sign-"+r.id,(S.signAs||{})[r.id]||(r.queue==="administration"?"admin":"moi"))}
    ${composerHTML("s"+r.id)}
    ${guidedReq(r)?`<div class="gstaff"><label class="chk2"><input type="checkbox" id="g-allow" ${S.drafts["ga"+r.id]!==false?"checked":""}> Le patient peut répondre à ce message</label>
     <span class="hint">${r.patient_can_reply?"✍️ Le patient peut actuellement écrire (jusqu'à votre prochain message). <button type=\"button\" class=\"linkbtn\" id=\"g-revoke\">Retirer</button>":"🔒 Réponses guidées : le patient ne peut pas écrire. Décochez la case si vous ne voulez pas qu'il réponde."}</span></div>`:""}
@@ -5571,9 +5579,11 @@ function bindDetail(){
   const close=$("#close"), key="s"+r.id;
   const isRx=r.type==="prescription"&&(r.request_items||[]).some(i=>!i.decision);
   const dec=S.drafts["d"+r.id]||(S.drafts["d"+r.id]={});
+  const sg=$("#sign-"+r.id); if(sg) sg.onchange=()=>{ (S.signAs||(S.signAs={}))[r.id]=sg.value; };
   bindComposer(key, async (text,pend)=>{
     const allow=guidedReq(r)&&!!$("#g-allow")?.checked;
-    const ok = pend ? await uploadAtt(r.id,pend,text) : await run(()=>sendWithReply(key, rp=>sb.rpc("staff_message",rp?{p_id:r.id,p_body:text,p_reply:rp}:{p_id:r.id,p_body:text})),allow?"Message envoyé · le patient peut répondre":"Message envoyé · patient notifié");
+    SIGN_AS=canSignAdmin()&&($("#sign-"+r.id)?.value==="admin")?"admin":null;
+    const ok = pend ? await uploadAtt(r.id,pend,text) : await run(()=>sendWithReply(key, rp=>sb.rpc("staff_message",{p_id:r.id,p_body:text,...(rp?{p_reply:rp}:{}),...signArg()})),allow?"Message envoyé · le patient peut répondre":"Message envoyé · patient notifié");
     if(!ok) return false;
     if(allow){ const {error}=await sb.rpc("request_allow_reply",{p_id:r.id,p_allow:true}); if(error) toast("Le message est parti, mais l'autorisation de répondre n'a pas pu être donnée : "+frError(error)); }
     delete S.drafts["ga"+r.id]; S.drafts[key]=""; clearPend(); await refresh(); return true;
@@ -5618,7 +5628,7 @@ const patientPickRow = p => `<button type="button" class="row" data-pick="${p.id
 function composeHTML(){
   const C=S.compose||(S.compose={patient:null,subject:SUBJECTS[0],body:"",files:[],reply:true,q:""}), pt=C.patient;
   const who=S.me.provider_id?provName(S.me.provider_id):isGestion()?"Administration":"Secrétariat";
-  return `<div class="chead"><div><h1>Écrire à un patient</h1><p>Pour un patient qui a un compte validé dans l'app. Il reçoit une notification neutre, sans contenu médical. Envoyé au nom de : <b>${esc(who)}</b>.</p></div></div>
+  return `<div class="chead"><div><h1>Écrire à un patient</h1><p>Pour un patient qui a un compte validé dans l'app. Il reçoit une notification neutre, sans contenu médical. Envoyé au nom de : <b id="cp-who">${esc(C.as==="admin"&&canSignAdmin()?ADMIN_SIGN:who)}</b>.</p>${signPickHTML("cp-sign",C.as)}</div></div>
   <div class="compose card">
    <h3>1. Destinataire</h3>
    ${pt?`<div class="recipient">${AV.get(pt.id)?avatarHTML(AV.get(pt.id),`${pt.first_name||""} ${pt.last_name||""}`,40):`<div class="ic">${IC.user}</div>`}<div><b>${esc(`${pt.first_name||""} ${pt.last_name||""}`)}</b><small>Né(e) le ${fmtDate(pt.birth_date)} · ${pt.child?"Enfant : le message va à ses parents dans l'app":`Tél. ${esc(pt.phone||"—")}`}</small></div><button type="button" class="linkbtn" id="cp-change">Changer</button></div>
@@ -5648,6 +5658,7 @@ function bindCompose(){
   $("#cp-body").oninput=e=>{ C.body=e.target.value; upd(); };
   $$("[name=cp-r]").forEach(r=>r.onchange=()=>C.reply=r.value==="1");
   const ch=$("#cp-change"); if(ch) ch.onclick=()=>{ C.patient=null; render(); $("#cp-q")?.focus(); };
+  const sgc=$("#cp-sign"); if(sgc) sgc.onchange=()=>{ C.as=sgc.value; const w=$("#cp-who"); if(w) w.textContent=C.as==="admin"?ADMIN_SIGN:(S.me.provider_id?provName(S.me.provider_id):"Administration"); };
   const q=$("#cp-q");
   if(q){ let t; const search=async()=>{ C.q=q.value; const words=norm(q.value).replace(/[*%,().]/g," ").split(/\s+/).filter(w=>w.length>=2), out=$("#cp-res");
       if(!words.length){ out.innerHTML=""; return; }
@@ -5663,7 +5674,8 @@ function bindCompose(){
   $$("[data-cprm]").forEach(b=>b.onclick=()=>{ const f=C.files.splice(+b.dataset.cprm,1)[0]; if(f&&f.url) URL.revokeObjectURL(f.url); render(); });
   $("#cp-reset").onclick=()=>{ if(CREC) composeRecStop(false); C.files.forEach(f=>f.url&&URL.revokeObjectURL(f.url)); S.compose=null; render(); };
   const send=$("#cp-send"); send.onclick=async()=>{ if(CREC) return; send.disabled=true; send.textContent="Envoi…";
-    const r=await run(()=>sb.rpc("staff_start_conversation",{p_patient:C.patient.child?null:C.patient.id,p_subject:C.subject,p_body:C.body.trim(),p_child:C.patient.child?C.patient.id:null}));
+    SIGN_AS=canSignAdmin()&&C.as==="admin"?"admin":null;
+    const r=await run(()=>sb.rpc("staff_start_conversation",{p_patient:C.patient.child?null:C.patient.id,p_subject:C.subject,p_body:C.body.trim(),p_child:C.patient.child?C.patient.id:null,...signArg()}));
     if(!r){ send.disabled=false; send.textContent="Réessayer"; return; }
     const id=r.data; let okAll=true;
     for(const f of C.files){ if(!await uploadAtt(id,f,null)){ okAll=false; break; } }

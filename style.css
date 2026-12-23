@@ -2636,3 +2636,7 @@ body.sidenav{
 .labcheck .lcl li small{display:block;color:var(--muted);font-weight:600;margin-top:2px}
 .labcheck .lcl li.ko>span:last-child{font-weight:800}
 :root body.sidenav .btn.labyes{background:#2e7d32;color:#fff}
+
+/* double casquette : choix de la signature */
+.signpick{display:inline-flex;align-items:center;gap:8px;margin:6px 0;font-size:13.5px;font-weight:700;color:var(--muted)}
+.signpick select{width:auto;max-width:100%;padding:6px 10px;font-size:13.5px;font-weight:700}
