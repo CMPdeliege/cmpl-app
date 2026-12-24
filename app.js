@@ -1862,7 +1862,8 @@ document.addEventListener("keydown",e=>{
 /* ---------- Bande flottante (ordinateur, Chrome / Edge) : ce qui est à traiter, par-dessus les autres programmes ----------
    Utilise la fenêtre « Picture-in-Picture » de document : toujours au premier plan, déplaçable et redimensionnable.
    Elle se ferme avec l'app (la fenêtre de l'app peut rester réduite). Rien n'est stocké : elle lit les données déjà chargées. */
-const STRIP={win:null,timer:0,hide:false};
+const STRIP={win:null,timer:0,hide:false,menu:null,baseH:0,menuT:0};
+const STRIP_H=64;   // hauteur par défaut : la petite barre à pastilles
 try{ STRIP.hide=localStorage.getItem("cmpl_strip_hide")==="1"; }catch(e){}
 const stripOK = () => "documentPictureInPicture" in window && !IS_NATIVE && !ON_PHONE;
 const STRIP_COL={rdvu:"#c62828",rdv:"#e07b00",prescription:"#1e63c6",rapport:"#2e7d32",question:"#7b3fb5",resultats:"#00838f",document:"#6d4c41",centre:"#a58953"};
@@ -1880,7 +1881,22 @@ const STRIP_CSS=`*{box-sizing:border-box}html,body{margin:0;height:100%}body{fon
 .slab.main{background:#e07b00}body.labon{animation:labfl 1s steps(2) infinite}@keyframes labfl{50%{background:#ff8a00}}.slab.labbig{background:#e65100;font-size:14px;padding:10px 8px}.slab.labbig b{font-size:14px}.slab.labbig button{font-size:13px;padding:6px 10px;font-weight:700}@media (prefers-reduced-motion:reduce){body.labon{animation:none;background:#ffe0b2}}.shm{flex:none;display:flex;flex-direction:column;gap:5px;padding:8px;background:#fff3f2;border-bottom:1px solid #f3b8b3}.shm b{font-size:12px}.shm button{border:0;border-radius:7px;padding:7px;font:inherit;font-weight:700;cursor:pointer;background:#e07b00;color:#fff}.shm button.u{background:#c62828}.shm button.x{background:#eee;color:#333;font-weight:400}
 @media (max-height:110px){.ls{display:none}.cnt{padding:5px 8px}}
 .hc{display:none;gap:4px}.hc span{background:rgba(255,255,255,.16);border-radius:99px;padding:1px 7px;font-size:12px;white-space:nowrap}.hc span.hot{background:#c62828}
-@media (max-height:70px){.cnt{display:none}.hc{display:flex}.sh{height:100%}}`;
+@media (max-height:70px){.cnt{display:none}.hc{display:flex}.sh{height:100%}}
+.bar{flex:none;height:${STRIP_H}px;display:flex;align-items:center;gap:8px;padding:0 8px;background:#202124;color:#fff}
+.bar img{width:26px;height:26px;border-radius:50%;flex:none}.bar .sp{flex:1}
+.pl{border:0;cursor:pointer;font:inherit;font-weight:800;color:#fff;display:flex;align-items:center;justify-content:center;gap:4px;white-space:nowrap}
+.pl.big{min-width:46px;height:36px;border-radius:18px;padding:0 10px;font-size:17px}
+.pl.big.red{background:#d93025}.pl.big.org{background:#e8710a}.pl.big.ok{background:#188038;font-size:15px;cursor:default}
+.pl.sm{background:transparent;font-size:14px;padding:4px 5px;border-radius:8px}.pl.sm:hover,.pl.on{background:rgba(255,255,255,.14)}
+.pl.o{color:#fbb36b}.pl.b{color:#8ab4f8}.pl.v{color:#d7aefb}
+.ib{background:transparent;border:0;color:#cfcfcf;font:inherit;font-size:14px;cursor:pointer;padding:4px 5px;border-radius:8px}.ib:hover{background:rgba(255,255,255,.14);color:#fff}
+.mn{flex:1;overflow:auto;background:#2b2c2f;padding:4px 6px 6px}
+.mn .mh{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:#bdbdbd;margin:6px 4px 3px}
+.mr{display:flex;align-items:center;gap:8px;width:100%;background:transparent;border:0;border-radius:8px;padding:6px 8px;color:#f1f1f1;font:inherit;font-size:13px;text-align:left;cursor:pointer}
+.mr:hover{background:rgba(255,255,255,.1)}.mr i{font-style:normal;width:10px;height:10px;border-radius:50%;background:var(--c,#888);flex:none}
+.mr b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:45%}.mr span{color:#c9c9c9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}.mr small{color:#9aa0a6;font-size:11.5px;white-space:nowrap}.mr small.late{color:#ff8a80;font-weight:700}
+.hide .mr b{filter:blur(5px)}
+body.cmp{background:#202124}body.cmp .slab{height:${STRIP_H}px;flex-wrap:nowrap;overflow:hidden}body.cmp .slab b{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}`;
 function stripData(){
   if(!S.me||S.me.role==="patient"||S.me.status!=="active"||S.mfa) return null;
   const now=Date.now();
@@ -1890,6 +1906,39 @@ function stripData(){
   const cases=S.casesOk?(S.cases||[]).filter(c=>!c.closed_at&&caseUnreadOne(c)):[];
   return {now,reqs,threads,cases,late:reqs.filter(r=>isLate(r)||r.priority==="haute").length};
 }
+// barre compacte (proposition C) : grosse pastille rouge « N ! » pour l'urgent (orange s'il n'y a rien d'urgent),
+// petites pastilles pour le reste ; un clic déroule la liste (nom + type), la fenêtre s'agrandit le temps du menu
+function stripCompactHTML(D){
+  const nT=D.threads.reduce((a,x)=>a+x.n,0);
+  const urg=D.reqs.filter(r=>isLate(r)||r.priority==="haute"), oth=D.reqs.filter(r=>!(isLate(r)||r.priority==="haute"));
+  const on=k=>STRIP.menu===k?" on":"";
+  const big=urg.length?`<button class="pl big red${on("urg")}" data-m="urg" title="Demandes urgentes ou en retard">${urg.length} !</button>`
+    :oth.length?`<button class="pl big org${on("oth")}" data-m="oth" title="Demandes à traiter">${oth.length}</button>`:`<span class="pl big ok" title="Rien à traiter">✓</span>`;
+  const sm=[urg.length&&oth.length?`<button class="pl sm o${on("oth")}" data-m="oth" title="Autres demandes à traiter">● ${oth.length}</button>`:"",
+    nT?`<button class="pl sm b${on("msg")}" data-m="msg" title="Messages de l'équipe">💬 ${nT}</button>`:"",
+    D.cases.length?`<button class="pl sm v${on("case")}" data-m="case" title="Discussions de cas">🩺 ${D.cases.length}</button>`:""].join("");
+  const bar=`<div class="bar"><img src="logo.png" alt="CMPL">${big}${sm}<span class="sp"></span><button class="ib" data-shelp title="Demander de l'aide à l'équipe" aria-label="Demander de l'aide">🆘</button><button class="ib" data-hide title="${STRIP.hide?"Afficher les noms":"Flouter les noms (patient devant l'écran)"}" aria-label="Flouter les noms">${STRIP.hide?"👁":"🙈"}</button><button class="ib" data-go="app" title="Ouvrir l'app" aria-label="Ouvrir l'app">↗</button></div>`;
+  let mn="";
+  const req=r=>{ const [k,label]=reasonKind(r), late=isLate(r);
+    return `<button class="mr" style="--c:${STRIP_COL[k]||"#a58953"}" data-req="${r.id}"><i></i><b>${esc(reqName(r))}</b><span>${esc(label)}</span><small class="${late?"late":""}">${late?"En retard":fmtWait(D.now-lastAt(r))}</small></button>`; };
+  if(STRIP.menu==="urg") mn=`<p class="mh">Urgentes ou en retard</p>${urg.map(req).join("")}`;
+  else if(STRIP.menu==="oth") mn=`<p class="mh">Demandes à traiter</p>${oth.map(req).join("")}`;
+  else if(STRIP.menu==="msg") mn=`<p class="mh">Messages de l'équipe</p>${D.threads.map(x=>`<button class="mr" style="--c:#1a73e8" data-thread="${x.t.id}"><i></i><b>${esc(tTitle(x.t))}</b><span>${x.n} nouveau${x.n>1?"x":""} message${x.n>1?"s":""}</span></button>`).join("")}`;
+  else if(STRIP.menu==="case") mn=`<p class="mh">Discussions de cas</p>${D.cases.map(c=>`<button class="mr" style="--c:#7b3fb5" data-case="${c.id}"><i></i><b>${esc(c.title||"Discussion")}</b><span>Nouveau message</span></button>`).join("")}`;
+  return bar+(mn?`<div class="mn">${mn}</div>`:"");
+}
+function stripMenuRows(){ const D=stripData(); if(!D||!STRIP.menu) return 0;
+  const urg=D.reqs.filter(r=>isLate(r)||r.priority==="haute");
+  return STRIP.menu==="urg"?urg.length:STRIP.menu==="oth"?D.reqs.length-urg.length:STRIP.menu==="msg"?D.threads.length:D.cases.length; }
+function stripFit(){ const w=STRIP.win; if(!w||w.closed) return;
+  try{ const chrome=Math.max(0,w.outerHeight-w.innerHeight);
+    const want=STRIP.menu?Math.min(STRIP_H+30+Math.min(stripMenuRows(),6)*34+8,320):(STRIP.baseH||STRIP_H);
+    if(Math.abs(w.innerHeight-want)>4) w.resizeTo(w.outerWidth,want+chrome); }catch(e){} }
+function stripMenu(k){ const w=STRIP.win; if(!w) return;
+  if(!STRIP.menu) STRIP.baseH=w.innerHeight;
+  STRIP.menu=STRIP.menu===k?null:k; stripRender(); stripFit(); stripMenuTimer(); }
+function stripMenuTimer(){ clearTimeout(STRIP.menuT); if(STRIP.menu) STRIP.menuT=setTimeout(()=>{ STRIP.menu=null; stripRender(); stripFit(); },12000); }
+const stripCompact = () => !!STRIP.menu||(STRIP.win&&STRIP.win.innerHeight<=150);
 function stripHTML(){
   const D=stripData();
   if(!D) return `<div class="sh"><img src="logo.png" alt=""><b>CMPL</b><button data-go="app">Ouvrir</button></div><div class="empty">Vous n'êtes plus connecté.<br>Ouvrez l'app pour vous reconnecter.</div>`;
@@ -1905,17 +1954,21 @@ function stripHTML(){
   const help=(S.help.alerts||[]).filter(a=>a.sender===S.me.id||helpIsTarget(a)).map(a=>{ const mine=a.sender===S.me.id, urg=a.level==="urgence", c=helpComing(a), done=S.help.resp.some(r=>r.alert_id===a.id&&r.user_id===S.me.id);
     return `<div class="slab${urg?"":" main"}">${urg?"🔴":"🟠"} <b>${mine?"Votre alerte":esc(helpWho(a))}${a.place?` · ${esc(a.place)}`:""}${c.length?` — en route : ${esc(c.join(", "))}`:""}</b><span>${!mine&&!done?`<button data-shgo="${a.id}">J'arrive</button>`:""}<button data-shok="${a.id}">Réglé</button></span></div>`; }).join("");
   const lab=LAB_TEST?`<div class="slab labbig">🧪 <b>TEST – Laboratoire : prélèvements ?</b><span><button data-striplabtest>Fin du test</button></span></div>`:labPending()?`<div class="slab labbig">🧪 <b>Laboratoire : prélèvements ?</b><span><button data-striplab="oui">Oui, j'arrive</button><button data-striplab="non">Non</button></span></div>`:"";
+  if(stripCompact()) return help+lab+(help||lab?"":stripCompactHTML(D));
   return `<div class="sh"><img src="logo.png" alt=""><b>${total?total+" à traiter":"CMPL"}</b><span class="hc">${total?chips.replace(/ class="ok"/,""):""}</span><button data-shelp title="Demander de l'aide à l'équipe">🆘</button><button data-hide title="Flouter les noms (patient devant l'écran)">${STRIP.hide?"👁 Afficher":"🙈 Masquer"}</button><button data-go="app" title="Ouvrir l'app">↗</button></div>
     ${help}${lab}<div class="cnt">${chips}</div><div class="ls">${ls||`<div class="empty"><b>Tout est traité 🎉</b>Les nouvelles demandes apparaîtront ici.</div>`}</div>`;
 }
+const q0=(d,s)=>d.querySelectorAll(s);
 function stripGo(fn){
   lastAct=Date.now(); markActive();
+  if(STRIP.menu){ STRIP.menu=null; clearTimeout(STRIP.menuT); setTimeout(()=>{ stripRender(); stripFit(); },0); }
   try{ fn(); }catch(e){ console.error(e); }
   try{ window.focus(); }catch(e){}
 }
 function stripRender(){
   const w=STRIP.win; if(!w||w.closed) return;
-  const d=w.document; d.body.className=(STRIP.hide?"hide ":"")+(labPending()||LAB_TEST?"labon":""); d.body.innerHTML=stripHTML();
+  const d=w.document; d.body.className=(STRIP.hide?"hide ":"")+(labPending()||LAB_TEST?"labon ":"")+(stripCompact()?"cmp":""); d.body.innerHTML=stripHTML();
+  q0(d,"[data-m]").forEach(b=>b.onclick=()=>{ lastAct=Date.now(); stripMenu(b.dataset.m); });
   const q=s=>d.querySelectorAll(s);
   q("[data-hide]").forEach(b=>b.onclick=()=>{ STRIP.hide=!STRIP.hide; try{ localStorage.setItem("cmpl_strip_hide",STRIP.hide?"1":"0"); }catch(e){} stripRender(); });
   q("[data-striplab]").forEach(b=>b.onclick=()=>{ lastAct=Date.now(); labAnswer(b.dataset.striplab,b); });
@@ -1940,13 +1993,16 @@ async function stripOpen(){
   if(!stripOK()){ toast("La bande flottante fonctionne dans Google Chrome ou Microsoft Edge sur ordinateur."); return; }
   if(STRIP.win&&!STRIP.win.closed){ try{ STRIP.win.focus(); }catch(e){} return; }
   try{
-    const w=await documentPictureInPicture.requestWindow({width:300,height:340});
+    const w=await documentPictureInPicture.requestWindow({width:300,height:STRIP_H});
     STRIP.win=w; const d=w.document;
     d.title="CMPL – à traiter"; d.documentElement.lang="fr";
     const st=d.createElement("style"); st.textContent=STRIP_CSS; d.head.appendChild(st);
     const base=d.createElement("base"); base.href=location.href; d.head.prepend(base);
-    w.addEventListener("pagehide",()=>{ STRIP.win=null; if(S.me) render(); });
+    w.addEventListener("pagehide",()=>{ STRIP.win=null; STRIP.menu=null; if(S.me) render(); });
     ["pointerdown","keydown"].forEach(ev=>w.addEventListener(ev,()=>{ lastAct=Date.now(); },{passive:true}));
+    w.addEventListener("pointermove",()=>{ if(STRIP.menu) stripMenuTimer(); },{passive:true});
+    w.addEventListener("keydown",e=>{ if(e.key==="Escape"&&STRIP.menu){ STRIP.menu=null; stripRender(); stripFit(); } });
+    let rz=0; w.addEventListener("resize",()=>{ clearTimeout(rz); rz=setTimeout(()=>{ if(!STRIP.menu) stripRender(); },120); });
     w.addEventListener("keydown",e=>{ if(e.ctrlKey&&e.altKey&&(e.code==="KeyA"||e.key==="a"||e.key==="A")){ e.preventDefault(); helpSend("urgence",helpPlace(),true); } });
     stripRender(); render();
   }catch(e){ console.error(e); toast("La bande flottante n'a pas pu s'ouvrir."); }
@@ -2861,7 +2917,7 @@ function patientReq(a){
    ===================================================================== */
 // Agenda Rosa des professionnels : chacun s'y connecte avec son propre compte Rosa
 const ROSA_PRO_URL="https://hp-calendar.rosa.be/";
-const APP_VERSION="20261223a";
+const APP_VERSION="20261224a";
 const versionHTML = () => `<p class="hint appver" translate="no">Version ${APP_VERSION}</p>`;
 const ROLE_LABEL={secretariat:"Secrétariat",provider:"Prestataire",admin:"Administrateur",gestion:"Administration",patient:"Patient"};
 const isDesk = () => S.me.role==="secretariat"||S.me.role==="admin";
