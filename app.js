@@ -1863,7 +1863,7 @@ document.addEventListener("keydown",e=>{
    Utilise la fenêtre « Picture-in-Picture » de document : toujours au premier plan, déplaçable et redimensionnable.
    Elle se ferme avec l'app (la fenêtre de l'app peut rester réduite). Rien n'est stocké : elle lit les données déjà chargées. */
 const STRIP={win:null,timer:0,hide:false,menu:null,baseH:0,menuT:0};
-const STRIP_H=64;   // hauteur par défaut : la petite barre à pastilles
+const STRIP_H=44;   // hauteur par défaut : la petite barre à pastilles
 try{ STRIP.hide=localStorage.getItem("cmpl_strip_hide")==="1"; }catch(e){}
 const stripOK = () => "documentPictureInPicture" in window && !IS_NATIVE && !ON_PHONE;
 const STRIP_COL={rdvu:"#c62828",rdv:"#e07b00",prescription:"#1e63c6",rapport:"#2e7d32",question:"#7b3fb5",resultats:"#00838f",document:"#6d4c41",centre:"#a58953"};
@@ -1883,20 +1883,22 @@ const STRIP_CSS=`*{box-sizing:border-box}html,body{margin:0;height:100%}body{fon
 .hc{display:none;gap:4px}.hc span{background:rgba(255,255,255,.16);border-radius:99px;padding:1px 7px;font-size:12px;white-space:nowrap}.hc span.hot{background:#c62828}
 @media (max-height:70px){.cnt{display:none}.hc{display:flex}.sh{height:100%}}
 .bar{flex:none;height:${STRIP_H}px;display:flex;align-items:center;gap:8px;padding:0 8px;background:#202124;color:#fff}
-.bar img{width:26px;height:26px;border-radius:50%;flex:none}.bar .sp{flex:1}
+.bar img{width:22px;height:22px;border-radius:50%;flex:none}.bar .sp{flex:1}.bar{gap:6px;padding:0 6px}
+.bar .ib{opacity:0;transition:opacity .15s}.bar:hover .ib,.bar:focus-within .ib{opacity:1}
+@media (hover:none){.bar .ib{opacity:1}}
 .pl{border:0;cursor:pointer;font:inherit;font-weight:800;color:#fff;display:flex;align-items:center;justify-content:center;gap:4px;white-space:nowrap}
-.pl.big{min-width:46px;height:36px;border-radius:18px;padding:0 10px;font-size:17px}
-.pl.big.red{background:#d93025}.pl.big.org{background:#e8710a}.pl.big.ok{background:#188038;font-size:15px;cursor:default}
-.pl.sm{background:transparent;font-size:14px;padding:4px 5px;border-radius:8px}.pl.sm:hover,.pl.on{background:rgba(255,255,255,.14)}
+.pl.big{min-width:36px;height:28px;border-radius:14px;padding:0 8px;font-size:14px}
+.pl.big.red{background:#d93025}.pl.big.org{background:#e8710a}.pl.big.ok{background:#188038;font-size:13px;cursor:default}
+.pl.sm{background:transparent;font-size:13px;padding:3px 4px;border-radius:7px}.pl.sm:hover,.pl.on{background:rgba(255,255,255,.14)}
 .pl.o{color:#fbb36b}.pl.b{color:#8ab4f8}.pl.v{color:#d7aefb}
-.ib{background:transparent;border:0;color:#cfcfcf;font:inherit;font-size:14px;cursor:pointer;padding:4px 5px;border-radius:8px}.ib:hover{background:rgba(255,255,255,.14);color:#fff}
+.ib{background:transparent;border:0;color:#cfcfcf;font:inherit;font-size:13px;cursor:pointer;padding:3px 4px;border-radius:7px}.ib:hover{background:rgba(255,255,255,.14);color:#fff}
 .mn{flex:1;overflow:auto;background:#2b2c2f;padding:4px 6px 6px}
 .mn .mh{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:#bdbdbd;margin:6px 4px 3px}
 .mr{display:flex;align-items:center;gap:8px;width:100%;background:transparent;border:0;border-radius:8px;padding:6px 8px;color:#f1f1f1;font:inherit;font-size:13px;text-align:left;cursor:pointer}
 .mr:hover{background:rgba(255,255,255,.1)}.mr i{font-style:normal;width:10px;height:10px;border-radius:50%;background:var(--c,#888);flex:none}
 .mr b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:45%}.mr span{color:#c9c9c9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}.mr small{color:#9aa0a6;font-size:11.5px;white-space:nowrap}.mr small.late{color:#ff8a80;font-weight:700}
 .hide .mr b{filter:blur(5px)}
-body.cmp{background:#202124}body.cmp .slab{height:${STRIP_H}px;flex-wrap:nowrap;overflow:hidden}body.cmp .slab b{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}`;
+body.cmp{background:#202124}body.cmp .slab{height:${STRIP_H}px;flex-wrap:nowrap;overflow:hidden;padding:4px 6px;font-size:12.5px}body.cmp .slab.labbig{font-size:13px;padding:4px 6px}body.cmp .slab button{padding:4px 8px}body.cmp .slab b{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}`;
 function stripData(){
   if(!S.me||S.me.role==="patient"||S.me.status!=="active"||S.mfa) return null;
   const now=Date.now();
@@ -1939,6 +1941,7 @@ function stripMenu(k){ const w=STRIP.win; if(!w) return;
   STRIP.menu=STRIP.menu===k?null:k; stripRender(); stripFit(); stripMenuTimer(); }
 function stripMenuTimer(){ clearTimeout(STRIP.menuT); if(STRIP.menu) STRIP.menuT=setTimeout(()=>{ STRIP.menu=null; stripRender(); stripFit(); },12000); }
 const stripCompact = () => !!STRIP.menu||(STRIP.win&&STRIP.win.innerHeight<=150);
+// une bande ouverte à l'ancienne taille (64 px) est ramenée à la nouvelle hauteur à son ouverture
 function stripHTML(){
   const D=stripData();
   if(!D) return `<div class="sh"><img src="logo.png" alt=""><b>CMPL</b><button data-go="app">Ouvrir</button></div><div class="empty">Vous n'êtes plus connecté.<br>Ouvrez l'app pour vous reconnecter.</div>`;
@@ -2917,7 +2920,7 @@ function patientReq(a){
    ===================================================================== */
 // Agenda Rosa des professionnels : chacun s'y connecte avec son propre compte Rosa
 const ROSA_PRO_URL="https://hp-calendar.rosa.be/";
-const APP_VERSION="20261224a";
+const APP_VERSION="20261224b";
 const versionHTML = () => `<p class="hint appver" translate="no">Version ${APP_VERSION}</p>`;
 const ROLE_LABEL={secretariat:"Secrétariat",provider:"Prestataire",admin:"Administrateur",gestion:"Administration",patient:"Patient"};
 const isDesk = () => S.me.role==="secretariat"||S.me.role==="admin";
