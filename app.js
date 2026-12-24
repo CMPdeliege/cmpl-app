@@ -2920,7 +2920,7 @@ function patientReq(a){
    ===================================================================== */
 // Agenda Rosa des professionnels : chacun s'y connecte avec son propre compte Rosa
 const ROSA_PRO_URL="https://hp-calendar.rosa.be/";
-const APP_VERSION="20261224b";
+const APP_VERSION="20261224c";
 const versionHTML = () => `<p class="hint appver" translate="no">Version ${APP_VERSION}</p>`;
 const ROLE_LABEL={secretariat:"Secrétariat",provider:"Prestataire",admin:"Administrateur",gestion:"Administration",patient:"Patient"};
 const isDesk = () => S.me.role==="secretariat"||S.me.role==="admin";
@@ -4750,6 +4750,7 @@ async function loadOrg(){
   { const [g,gm]=await Promise.all([Promise.resolve(sb.from("meeting_groups").select("*").order("name")).catch(e=>({error:e})),Promise.resolve(sb.from("meeting_group_members").select("group_id,user_id")).catch(e=>({error:e}))]);
     S.mgOk=!g.error&&!gm.error; S.mgroups=S.mgOk?(g.data||[]):[]; S.mgmembers=S.mgOk?(gm.data||[]):[];
     if(S.mtGroup&&!S.mgroups.some(x=>x.id===S.mtGroup)) S.mtGroup=null; }
+  if(S.mgOk) await frLoad();
   const [fl,ku]=await Promise.all([sb.from("staff_flair").select("*"), sb.from("kudos").select("*").order("created_at",{ascending:false}).limit(30)]);
   if(!fl.error) S.flair=Object.fromEntries((fl.data||[]).map(f=>[f.user_id,f])); if(!ku.error) S.kudos=ku.data||[];
   await loadPolls().catch(()=>{ S.pollOk=false; });
@@ -5267,13 +5268,86 @@ function mgroupDialog(gid){
     if(await run(()=>sb.rpc("mgroup_leave",{p_id:gid}),"Vous avez quitté le groupe")){ v.remove(); S.mtGroup=null; await loadOrg(); render(); } };
   const dl=v.querySelector("#mg-del"); if(dl) dl.onclick=async()=>{ if(!confirmInline(dl,"Supprimer définitivement le groupe, ses réunions et ses PV ?")) return;
     if(await run(()=>sb.rpc("mgroup_delete",{p_id:gid}),"Groupe supprimé")){ v.remove(); S.mtGroup=null; await loadOrg(); render(); } }; }
+
+/* ---------- Tardifs du vendredi (carte d'une réunion restreinte, migration 113) ---------- */
+async function frLoad(){
+  const since=new Date(Date.now()-120*864e5).toISOString().slice(0,10);
+  const [p,a]=await Promise.all([Promise.resolve(sb.from("friday_prefs").select("group_id,day,user_id,pref").gte("day",since)).catch(e=>({error:e})),
+    Promise.resolve(sb.from("friday_assign").select("group_id,day,user_id").gte("day",since)).catch(e=>({error:e}))]);
+  S.frOk=!p.error&&!a.error; S.frPrefs=S.frOk?(p.data||[]):[]; S.frAssign=S.frOk?(a.data||[]):[];
+}
+const FR_PREF={envie:["😀","Envie"],possible:["👍","Possible"],non:["⛔","Impossible"]};
+function frFridays(off){ // vendredis des 3 mois affichés, à partir d'aujourd'hui
+  const t=new Date(); t.setHours(0,0,0,0); const start=new Date(t.getFullYear(),t.getMonth()+off,1), end=new Date(t.getFullYear(),t.getMonth()+off+3,1);
+  const d=new Date(start); d.setDate(d.getDate()+((5-d.getDay()+7)%7)); const out=[];
+  for(;d<end;d.setDate(d.getDate()+7)) if(d>=t) out.push(new Date(d));
+  return out; }
+const FR_FERIES=["01-01","05-01","07-21","08-15","11-01","11-11","12-25"];
+const frPref = (g,day,u) => (S.frPrefs||[]).find(x=>x.group_id===g&&x.day===day&&x.user_id===u)?.pref||null;
+const frWho = (g,day) => (S.frAssign||[]).find(x=>x.group_id===g&&x.day===day)?.user_id||null;
+const frShort = u => { const n=staffName(u); return n.replace(/^Dr\.? /,""); };
+function fridayHTML(g){
+  const grp=(S.mgroups||[]).find(x=>x.id===g); if(!S.frOk||!grp||!grp.friday_rota) return "";
+  const off=S.frOff||0, F=frFridays(off), mem=mgMembers(g).slice().sort((a,b)=>staffName(a).localeCompare(staffName(b)));
+  const mine=mem.includes(S.me.id);
+  const months=[]; F.forEach(d=>{ const k=d.getFullYear()*12+d.getMonth(); let m=months.find(x=>x.k===k); if(!m) months.push(m={k,d,days:[]}); m.days.push(d); });
+  const cnt={}; mem.forEach(u=>cnt[u]=0); F.forEach(d=>{ const w=frWho(g,isoD(d)); if(w in cnt) cnt[w]++; });
+  const noAns=mine?F.filter(d=>!frPref(g,isoD(d),S.me.id)).length:0;
+  const row=d=>{ const day=isoD(d), my=frPref(g,day,S.me.id), who=frWho(g,day), fer=FR_FERIES.includes(day.slice(5));
+    const others=mem.filter(u=>u!==S.me.id).map(u=>{ const p=frPref(g,day,u); return `<span class="frc ${p||"none"}" title="${esc(staffName(u))} : ${p?FR_PREF[p][1]:"pas encore répondu"}">${p?FR_PREF[p][0]:"·"} ${esc(frShort(u))}</span>`; }).join("");
+    return `<div class="frrow${who?" done":""}"><div class="frd"><b>${d.toLocaleDateString("fr-BE",{weekday:"short",day:"numeric",month:"short"})}</b>${fer?`<small>férié</small>`:""}</div>
+      ${mine?`<div class="frme" role="group" aria-label="Mon souhait pour le ${esc(d.toLocaleDateString("fr-BE",{day:"numeric",month:"long"}))}">${Object.entries(FR_PREF).map(([k,[e,l]])=>`<button type="button" class="frb ${k}" data-frp="${g}|${day}|${k}" aria-pressed="${my===k}" title="${l}">${e}<span> ${l}</span></button>`).join("")}</div>`:""}
+      <div class="frall">${others||`<span class="hint small">—</span>`}</div>
+      <label class="fras"><select data-fras="${g}|${day}" aria-label="Qui fait le tardif du ${esc(d.toLocaleDateString("fr-BE",{day:"numeric",month:"long"}))}"><option value="">— À attribuer —</option>${mem.map(u=>{ const p=frPref(g,day,u); return `<option value="${u}"${who===u?" selected":""}${p==="non"&&who!==u?" disabled":""}>${p?FR_PREF[p][0]+" ":""}${esc(staffName(u))}</option>`; }).join("")}</select></label></div>`; };
+  return `<section class="card frcard"><header><div><h3>🌙 Tardifs du vendredi</h3><p class="hint">Chacun indique pour chaque vendredi : 😀 j'ai envie · 👍 possible · ⛔ impossible. Objectif : un vendredi par mois chacun. Puis on attribue, à la main ou avec « Proposer ».</p></div>
+    <div class="frnav"><button type="button" class="btn ghost small" data-froff="-1"${off<=0?" disabled":""}>‹</button><span>${esc(months.map(m=>m.d.toLocaleDateString("fr-BE",{month:"long"})).join(" · "))}</span><button type="button" class="btn ghost small" data-froff="1">›</button></div></header>
+    ${mine&&noAns?`<p class="frtodo">✋ Il vous reste <b>${noAns}</b> vendredi${noAns>1?"s":""} sans réponse sur ces 3 mois.</p>`:""}
+    ${months.map(m=>{ const done=m.days.filter(d=>frWho(g,isoD(d))).length;
+      return `<h4 class="frmh">${esc(m.d.toLocaleDateString("fr-BE",{month:"long",year:"numeric"}))} <small>${done}/${m.days.length} attribué${done>1?"s":""}</small></h4>${m.days.map(row).join("")}`; }).join("")||`<p class="hint">Aucun vendredi à venir sur cette période.</p>`}
+    <div class="frsum"><b>Tardifs sur ces 3 mois :</b> ${mem.map(u=>`<span class="frc ${cnt[u]?"envie":"none"}">${esc(frShort(u))} ${cnt[u]}</span>`).join("")}</div>
+    <div class="btnrow"><button type="button" class="btn" data-frauto="${g}">✨ Proposer une répartition</button><button type="button" class="linkbtn tdel" data-fron="0">Retirer cette carte</button></div>
+    <p class="hint small">« Proposer » remplit seulement les vendredis encore libres : un par personne et par mois, jamais un ⛔, de préférence les 😀. Vous pouvez ensuite tout changer à la main.</p></section>`;
+}
+async function frAuto(g){
+  const mem=mgMembers(g), F=frFridays(S.frOff||0).map(isoD); const sc={envie:3,possible:2};
+  const tot={}; mem.forEach(u=>tot[u]=0); F.forEach(d=>{ const w=frWho(g,d); if(w in tot) tot[w]++; });
+  const plan=[], byMonth={}; F.forEach(d=>(byMonth[d.slice(0,7)]||(byMonth[d.slice(0,7)]=[])).push(d));
+  for(const days of Object.values(byMonth)){
+    let free=days.filter(d=>!frWho(g,d)); const has=new Set(days.map(d=>frWho(g,d)).filter(Boolean));
+    let left=mem.filter(u=>!has.has(u));
+    while(free.length&&left.length){ let best=null;
+      for(const d of free) for(const u of left){ const p=frPref(g,d,u); if(p==="non") continue; const v=(sc[p]||1)*10-tot[u];
+        if(!best||v>best.v) best={d,u,v}; }
+      if(!best) break; plan.push(best); tot[best.u]++; free=free.filter(x=>x!==best.d); left=left.filter(x=>x!==best.u); } }
+  if(!plan.length){ toast("Rien à proposer : tous les vendredis possibles sont déjà attribués."); return; }
+  for(const x of plan){ const {error}=await sb.rpc("friday_assign_set",{p_group:g,p_day:x.d,p_user:x.u}); if(error){ toast(frError(error)); break; } }
+  await frLoad(); render(); toast(`✨ ${plan.length} vendredi${plan.length>1?"s":""} attribué${plan.length>1?"s":""}. Vérifiez et ajustez si besoin.`);
+}
+document.addEventListener("click",async e=>{
+  const b=e.target.closest("[data-frp]"); if(b){ e.preventDefault(); const [g,day,k]=b.dataset.frp.split("|"), cur=frPref(+g,day,S.me.id), v=cur===k?null:k;
+    b.disabled=true; const {error}=await sb.rpc("friday_pref_set",{p_group:+g,p_day:day,p_pref:v}); b.disabled=false;
+    if(error){ toast(frError(error)); return; }
+    S.frPrefs=(S.frPrefs||[]).filter(x=>!(x.group_id===+g&&x.day===day&&x.user_id===S.me.id)); if(v) S.frPrefs.push({group_id:+g,day,user_id:S.me.id,pref:v}); render(); return; }
+  const o=e.target.closest("[data-froff]"); if(o){ e.preventDefault(); S.frOff=Math.max(0,(S.frOff||0)+(+o.dataset.froff)*3); render(); return; }
+  const a=e.target.closest("[data-frauto]"); if(a){ e.preventDefault(); a.disabled=true; await frAuto(+a.dataset.frauto); return; }
+  const n=e.target.closest("[data-fron]"); if(n){ e.preventDefault(); const on=n.dataset.fron==="1", g=S.mtGroup;
+    if(!on&&!confirmInline(n,"Retirer la carte ? (les souhaits restent enregistrés)")) return;
+    const {error}=await sb.rpc("friday_rota_enable",{p_group:g,p_on:on}); if(error){ toast(frError(error)); return; }
+    const gr=(S.mgroups||[]).find(x=>x.id===g); if(gr) gr.friday_rota=on; render(); }
+});
+document.addEventListener("change",async e=>{
+  const sel=e.target.closest("[data-fras]"); if(!sel) return; const [g,day]=sel.dataset.fras.split("|"), u=sel.value||null;
+  sel.disabled=true; const {error}=await sb.rpc("friday_assign_set",{p_group:+g,p_day:day,p_user:u}); sel.disabled=false;
+  if(error){ toast(frError(error)); render(); return; }
+  S.frAssign=(S.frAssign||[]).filter(x=>!(x.group_id===+g&&x.day===day)); if(u) S.frAssign.push({group_id:+g,day,user_id:u}); render();
+});
 function meetingsHTML(){
   const head=`<div class="chead"><div><h1>Réunions d'équipe</h1><p>Chacun ajoute ses points à l'ordre du jour pendant la semaine. Pendant la réunion, on note les décisions et le procès-verbal, puis on le garde ici (et en PDF).</p></div></div>`;
   if(!S.orgLoaded) return head+`<p class="hint">Chargement…</p>`;
   if(S.orgOk===false) return head+orgMissing();
   const M=S.mt||(S.mt={plan:null,pvFor:null,draft:null,open:null,past:null}), cur=S.mtGroup||null, nx=mtNext(cur), pool=mtItems(null,cur), items=nx?mtItems(nx.id):pool, past=(S.meetings||[]).filter(m=>m.closed_at&&(m.group_id??null)===cur);
   const gtabs=S.mgOk?`<div class="seg mtgroups" role="group" aria-label="Réunions"><button type="button" data-mtg="" aria-pressed="${!cur}">Toute l'équipe</button>${(S.mgroups||[]).map(g=>`<button type="button" data-mtg="${g.id}" aria-pressed="${cur===g.id}">🔒 ${esc(g.name)}</button>`).join("")}<button type="button" id="mtg-new">＋ Réunion restreinte</button></div>
-    ${cur?`<p class="mtgbar">🔒 Réservé à : <b>${esc(mgMembers(cur).map(staffName).join(", "))}</b>. Les autres membres de l'équipe ne voient ni les réunions, ni les points, ni les PV de ce groupe. <button type="button" class="linkbtn" id="mtg-edit">Gérer le groupe</button></p>`:""}`:"";
+    ${cur?`<p class="mtgbar">🔒 Réservé à : <b>${esc(mgMembers(cur).map(staffName).join(", "))}</b>. Les autres membres de l'équipe ne voient ni les réunions, ni les points, ni les PV de ce groupe. <button type="button" class="linkbtn" id="mtg-edit">Gérer le groupe</button>${S.frOk&&!(S.mgroups||[]).find(g=>g.id===cur)?.friday_rota?` · <button type="button" class="linkbtn" data-fron="1">🌙 Ajouter le planning des tardifs du vendredi</button>`:""}</p>${fridayHTML(cur)}`:""}`:"";
   const P=M.plan;
   const planForm=P?`<section class="card mtform"><h3>${P.id?"Modifier la réunion":"Planifier une réunion"}</h3>
     <label class="fld">Titre<input type="text" id="mt-t" maxlength="120" value="${esc(P.title)}"></label>
