@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Précisions sur votre demande de compte – CMPL</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="favicon-64.png">
+<style>
+  :root{--bx:#b3411f;--ink:#3a2a22;--muted:#7a6157;--bg:#fff7f2;--card:#fff;--line:#f1e2d7;--err:#b42318}
+  @media (prefers-color-scheme:dark){:root{--bx:#ff9e7d;--ink:#f6ece6;--muted:#c7b1a6;--bg:#1a1311;--card:#251c18;--line:#3d2f29;--err:#ff8a80}}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;background:var(--bg);color:var(--ink);display:flex;justify-content:center;padding:24px 14px}
+  main{max-width:520px;width:100%;background:var(--card);border-radius:24px;padding:26px 22px;box-shadow:0 4px 18px rgb(120 60 30/.08)}
+  .top{display:flex;align-items:center;gap:12px;margin-bottom:6px}.top img{width:52px;height:52px}
+  h1{font-size:21px;margin:0;line-height:1.25}
+  p{color:var(--muted);line-height:1.5;margin:10px 0}
+  label{display:block;font-weight:700;font-size:14px;margin:14px 0 0}
+  label small{font-weight:500;color:var(--muted)}
+  input,textarea{display:block;width:100%;margin-top:6px;padding:11px 13px;border:1px solid var(--line);border-radius:14px;font:inherit;font-size:15px;background:var(--card);color:var(--ink)}
+  textarea{min-height:110px;resize:vertical}
+  .row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  button{margin-top:18px;width:100%;padding:14px;border:0;border-radius:999px;background:var(--bx);color:#fff;font:inherit;font-weight:800;font-size:16px;cursor:pointer}
+  button:disabled{opacity:.6}
+  .err{color:var(--err);font-weight:700;margin-top:12px}
+  .ok{text-align:center}.ok b{display:block;font-size:20px;color:var(--ink);margin:10px 0}
+  @media (prefers-color-scheme:dark){button{color:#2a0f06}}
+  @media (max-width:420px){.row{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main id="m">
+  <div class="top"><img src="logo.png" alt=""><h1>Centre Médical Prince de Liège</h1></div>
+  <p id="intro">Chargement…</p>
+</main>
+<script src="config.js"></script>
+<script>
+(function(){
+  var C=window.CMPL_CONFIG||{}, t=new URLSearchParams(location.search).get("t")||"", m=document.getElementById("m");
+  function rpc(fn,body){ return fetch(C.url+"/rest/v1/rpc/"+fn,{method:"POST",headers:{"apikey":C.key,"Authorization":"Bearer "+C.key,"Content-Type":"application/json"},body:JSON.stringify(body)})
+    .then(function(r){ return r.json().then(function(j){ if(!r.ok) throw new Error((j&&j.message)||"Une erreur est survenue."); return j; }); }); }
+  function esc(s){ return String(s||"").replace(/[&<>"]/g,function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]; }); }
+  function closed(msg){ document.getElementById("intro").textContent=msg; }
+  if(!/^[0-9a-f]{48}$/.test(t)){ closed("Ce lien n'est pas valable. Pour toute question, contactez le secrétariat au 02/781.18.75."); return; }
+  rpc("clarify_info",{p_token:t}).then(function(i){
+    if(!i||!i.ok){ closed("Ce lien n'est plus valable (expiré ou déjà utilisé). Pour toute question, contactez le secrétariat au 02/781.18.75."); return; }
+    m.insertAdjacentHTML("beforeend",
+      '<form id="f" novalidate>'+
+      '<label for="fn">Prénom</label><input id="fn" autocomplete="given-name" value="'+esc(i.first_name)+'" required>'+
+      '<label for="ln">Nom <small>(et nom de naissance s\'il est différent)</small></label><input id="ln" autocomplete="family-name" required>'+
+      '<div class="row"><div><label for="bd">Date de naissance</label><input id="bd" type="date" required></div>'+
+      '<div><label for="ph">Téléphone</label><input id="ph" type="tel" autocomplete="tel"></div></div>'+
+      '<label for="dr">Médecin ou prestataire consulté au centre <small>(facultatif)</small></label><input id="dr" placeholder="Ex. Dr …, kiné, psychologue…">'+
+      '<label for="ms">Vos précisions</label><textarea id="ms" maxlength="2000" placeholder="Ex. je suis un nouveau patient, j\'ai changé de nom, une faute s\'est glissée dans mon inscription, date de ma dernière consultation…"></textarea>'+
+      '<p style="font-size:13px">Pas d\'information médicale ici, s\'il vous plaît : uniquement ce qui nous aide à vous retrouver.</p>'+
+      '<div class="err" id="e" role="alert" hidden></div><button type="submit" id="go">Envoyer mes précisions</button></form>');
+    document.getElementById("intro").innerHTML="Bonjour"+(i.first_name?" "+esc(i.first_name):"")+",<br>Vous pouvez nous apporter ici des précisions sur votre demande de compte. Nous la réexaminerons et vous recontacterons.";
+    document.getElementById("f").addEventListener("submit",function(ev){
+      ev.preventDefault(); var e=document.getElementById("e"), b=document.getElementById("go"), v=function(id){ return document.getElementById(id).value.trim(); };
+      e.hidden=true;
+      if(!v("fn")||!v("ln")||!v("bd")){ e.textContent="Indiquez votre prénom, votre nom et votre date de naissance."; e.hidden=false; return; }
+      b.disabled=true;
+      rpc("clarify_submit",{p_token:t,p_first:v("fn"),p_last:v("ln"),p_birth:v("bd"),p_phone:v("ph"),p_doctor:v("dr"),p_message:v("ms")}).then(function(){
+        m.innerHTML='<div class="ok"><img src="logo.png" alt="" style="width:64px"><b>Merci, vos précisions ont bien été envoyées.</b><p>Le centre va réexaminer votre demande. Si votre compte est validé, vous pourrez vous connecter à l\'app avec votre adresse e-mail et votre mot de passe habituels.</p></div>';
+      }).catch(function(err){ e.textContent=err.message; e.hidden=false; b.disabled=false; });
+    });
+  }).catch(function(){ closed("Le formulaire n'a pas pu se charger. Réessayez plus tard ou contactez le secrétariat au 02/781.18.75."); });
+})();
+</script>
+</body>
+</html>

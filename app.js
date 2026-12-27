@@ -1064,6 +1064,7 @@ async function loadStaff(){
   const tasks=[];
   if(ids.length) tasks.push(sb.from("profiles").select("id,first_name,last_name,birth_date,phone,extra_contacts,contact_note,lang").in("id",ids).then(r=>{ for(const p of r.data||[]) S.profiles[p.id]=p; }));
   if(isAdminP(S.me)) tasks.push(sb.from("profiles").select("id,first_name,last_name,birth_date,phone,created_at").eq("role","patient").eq("status","pending").order("created_at").then(r=>S.pending=r.data||[]));
+  if(isAdminP(S.me)) tasks.push(Promise.resolve(sb.from("account_clarifications").select("*").is("handled_at",null).order("created_at")).then(r=>{ S.clarOk=!r.error; S.clar=r.error?[]:(r.data||[]); }).catch(()=>{ S.clarOk=false; S.clar=[]; }));
   if(isAdminP(S.me)) tasks.push(sb.rpc("pending_account_emails").then(r=>{ S.pendingMail={}; for(const x of r.data||[]) S.pendingMail[x.id]=x.email; }));
   tasks.push(sb.from("profiles").select("id,first_name,last_name,role,provider_id,status,created_at,is_admin").neq("role","patient").then(r=>S.team=r.data||[]));
   tasks.push(sb.from("motif_durations").select("motif,minutes").then(r=>{ S.durations=Object.fromEntries((r.data||[]).map(d=>[d.motif,d.minutes])); }));
@@ -2972,7 +2973,7 @@ function patientReq(a){
    ===================================================================== */
 // Agenda Rosa des professionnels : chacun s'y connecte avec son propre compte Rosa
 const ROSA_PRO_URL="https://hp-calendar.rosa.be/";
-const APP_VERSION="20261228b";
+const APP_VERSION="20261228c";
 const versionHTML = () => `<p class="hint appver" translate="no">Version ${APP_VERSION}</p>`;
 const ROLE_LABEL={secretariat:"Secrétariat",provider:"Prestataire",admin:"Administrateur",gestion:"Administration",patient:"Patient"};
 const isDesk = () => S.me.role==="secretariat"||S.me.role==="admin";
@@ -3019,7 +3020,7 @@ function centreItems(){
   it.push({cs:"inventory",ic:SI.box,t:"Inventaire",d:"Matériel à commander",n:invOpen()});
   it.push({cs:"patients",ic:IC.user,t:"Fiches patients",d:"Patients sans compte dans l'app",n:0});
   it.push({cs:"leaves",ic:SI.cal,t:"Congés",d:"Absences et congés de l'équipe",n:0});
-  if(isAdmin()) it.push({cs:"accounts",ic:SI.ucheck,t:"Comptes à valider",d:"Nouveaux patients",n:S.pending.length+(S.pendingKids||[]).length});
+  if(isAdmin()) it.push({cs:"accounts",ic:SI.ucheck,t:"Comptes à valider",d:"Nouveaux patients",n:S.pending.length+(S.pendingKids||[]).length+(S.clar||[]).length});
   return it;
 }
 const badge = n => n?`<span class="sn" aria-label="${n} en attente">${n}</span>`:"";
@@ -4285,7 +4286,7 @@ function dashHTML(){
   const thRow=t=>{ const last=tMsgs(t.id).slice(-1)[0], u=tUnread(t); return `<button type="button" class="drow" data-dthread="${t.id}">${tAvatar(t)}<span class="dtx"><b>${tFlagged(t)?"🚩 ":""}${esc(tTitle(t))}</b><small>${esc(tPreview(last))}</small></span>${u?`<span class="dnum">${u}</span>`:""}</button>`; };
   const empty=(ic,b,s)=>`<span class="joyempty"><span class="yay">${ic}</span><b>${b}</b><small>${s}</small></span>`;
   const card=(ic,title,go,body,emptyH,extra="",cls="")=>`<section class="card dcard ${cls}"><header><h3><span class="cic" aria-hidden="true">${ic}</span>${title}</h3>${go?`<button type="button" class="linkbtn" data-dgo="${go}">Tout voir ›</button>`:""}</header><div class="dbody">${body||emptyH}${extra}</div></section>`;
-  const adm=isAdmin(), nAcc=adm?S.pending.length+(S.pendingKids||[]).length:0, nInv=invOpen(), nFb=adm?fbNew():0;
+  const adm=isAdmin(), nAcc=adm?S.pending.length+(S.pendingKids||[]).length+(S.clar||[]).length:0, nInv=invOpen(), nFb=adm?fbNew():0;
   const fl=flairOf(S.me.id), pollsTodo=(S.polls||[]).filter(p=>pollOpen(p)&&!S.pvotes[p.id]);
   const motDone=(()=>{ try{ const st=JSON.parse(localStorage.getItem("cmpl_mot_"+todayISO())||"null"); return st&&st.done; }catch(e){ return false; } })();
   const KU=kudosRecent().slice(0,4);
@@ -7182,13 +7183,45 @@ function bindWaitlist(){
 }
 
 /* ----- comptes à valider ----- */
+
+/* ----- refus d'un compte avec e-mail personnalisé + précisions reçues (migration 117) ----- */
+const refuseDefault = p => `Bonjour ${p.first_name||""},
+
+Nous avons bien reçu votre demande de création de compte dans l'application du Centre Médical Prince de Liège. Malheureusement, nous n'avons pas pu la valider : les informations indiquées ne correspondent à aucun patient de notre centre.
+
+Si vous pensez qu'il s'agit d'une erreur (nouveau patient, changement de nom, faute de frappe…), vous pouvez nous apporter des précisions grâce au formulaire ci-dessous. Nous réexaminerons alors votre demande.
+
+Bien cordialement,
+L'équipe du Centre Médical Prince de Liège`;
+function refusePanelHTML(p){
+  return `<div class="refpanel"><label class="fld">E-mail envoyé à ${esc(p.first_name||"la personne")}${S.pendingMail?.[p.id]?` (${esc(S.pendingMail[p.id])})`:""}<textarea id="rf-msg" rows="10" maxlength="3000">${esc(refuseDefault(p))}</textarea></label>
+    <p class="hint small">Le lien personnel vers le formulaire de précisions est ajouté automatiquement à la fin de l'e-mail. Si la personne le complète, vous recevez un e-mail et ses précisions apparaissent ci-dessous.</p>
+    <div class="btnrow"><button type="button" class="btn danger" data-rfgo="${p.id}">Refuser et envoyer l'e-mail</button><button type="button" class="btn ghost" data-rfsilent="${p.id}">Refuser sans e-mail</button><button type="button" class="linkbtn" data-rfx>Annuler</button></div></div>`; }
+function clarHTML(){ if(!S.clarOk||!(S.clar||[]).length) return "";
+  return `<h3 class="subh" style="margin-top:22px">📝 Précisions reçues après un refus</h3><p class="hint">Ces personnes ont complété le formulaire envoyé avec l'e-mail de refus. Vérifiez dans le dossier, puis validez le compte ou classez.</p>
+   <div class="list">${S.clar.map(c=>`<div class="medrow"><div class="ic">📝</div><div><b>${esc((c.first_name||"")+" "+(c.last_name||""))}</b><small>Né(e) le ${fmtDate(c.birth_date)}${c.phone?` · Tél. ${esc(c.phone)}`:""}${c.doctor?` · consulte : ${esc(c.doctor)}`:""} · reçu ${fmt(c.created_at)}</small>${c.message?`<p class="clarmsg">${esc(c.message)}</p>`:""}</div>
+     <div class="acts"><button class="mini" data-clok="${c.id}">Valider le compte</button><button class="linkbtn" style="font-size:12px;color:var(--muted)" data-clno="${c.id}">Classer</button></div></div>`).join("")}</div>`; }
+document.addEventListener("click",async e=>{
+  if(!S.me||!isAdmin()||S.cscreen!=="accounts") return;
+  if(e.target.closest("[data-rfx]")){ S.refuseFor=null; render(); return; }
+  const g=e.target.closest("[data-rfgo]"); if(g){ const msg=($("#rf-msg")?.value||"").trim(); if(!msg) return toast("Écrivez le message.");
+    if(!confirmInline(g,"Refuser et envoyer ?")) return; g.disabled=true;
+    if(await run(()=>sb.rpc("refuse_patient_account",{p_patient:g.dataset.rfgo,p_message:msg}),"Compte refusé · e-mail envoyé")){ S.refuseFor=null; await refresh(); } else g.disabled=false; return; }
+  const q=e.target.closest("[data-rfsilent]"); if(q){ if(!confirmInline(q,"Refuser sans e-mail ?")) return; q.disabled=true;
+    if(await run(()=>sb.rpc("set_patient_status",{p_patient:q.dataset.rfsilent,p_status:"blocked"}),"Compte refusé")){ S.refuseFor=null; await refresh(); } else q.disabled=false; return; }
+  const ok=e.target.closest("[data-clok]"); if(ok){ if(!confirmInline(ok,"Valider ce compte ?")) return; ok.disabled=true;
+    if(await run(()=>sb.rpc("clarify_handle",{p_id:+ok.dataset.clok,p_validate:true}),"Compte validé")) await refresh(); else ok.disabled=false; return; }
+  const no=e.target.closest("[data-clno]"); if(no){ if(!confirmInline(no,"Classer ?")) return;
+    if(await run(()=>sb.rpc("clarify_handle",{p_id:+no.dataset.clno,p_validate:false}),"Classé")) await refresh(); return; }
+});
 function accountsHTML(){
   const K=S.pendingKids||[];
   return `<div class="chead"><div><h1>Comptes à valider</h1><p>Vérifiez que la personne est bien patiente du centre (nom, date de naissance, téléphone) avant de valider. En cas de doute, contactez-la par téléphone ou en cliquant sur son adresse e-mail.</p></div></div>
   ${K.length?`<h3 class="subh">Enfants ajoutés par un parent</h3><p class="hint">Vérifiez dans le dossier que l'enfant existe et que la personne est bien son parent.</p>
   <div class="list" style="margin-bottom:20px">${K.map(c=>`<div class="medrow"><div class="ic">${IC.user}</div><div><b>${esc(c.first_name+" "+c.last_name)}</b><small>Né(e) le ${fmtDate(c.birth_date)} · ajouté par <b>${esc(patientName(c.created_by))}</b> (né(e) le ${fmtDate(S.profiles[c.created_by]?.birth_date)}, tél. ${esc(S.profiles[c.created_by]?.phone||"—")}) · ${fmt(c.created_at)}</small></div><div class="acts"><button class="mini" data-kok="${c.id}">Valider</button><button class="linkbtn" style="font-size:12px;color:var(--muted)" data-kno="${c.id}">Refuser</button></div></div>`).join("")}</div>
   <h3 class="subh">Comptes de patients</h3>`:""}
-  <div class="list">${S.pending.length?S.pending.map(p=>`<div class="medrow"><div class="ic">${IC.user}</div><div><b>${esc((p.first_name||"")+" "+(p.last_name||""))}</b><small>Né(e) le ${fmtDate(p.birth_date)} · Tél. ${esc(p.phone||"—")}${S.pendingMail?.[p.id]?` · <a href="mailto:${esc(S.pendingMail[p.id])}" translate="no">${esc(S.pendingMail[p.id])}</a>`:""} · inscrit ${fmt(p.created_at)}</small>${(()=>{ const m=recMatch(p); return m?`<div class="recmatch">📇 Une fiche existe pour ce patient (créée par ${esc(teamName(m.created_by))}, tél. ${esc(m.phone||"—")}). <button class="linkbtn" data-rlink="${m.id}|${p.id}">Relier le compte à la fiche</button></div>`:""; })()}</div><div class="acts"><button class="mini" data-ok="${p.id}">Valider</button><button class="linkbtn" style="font-size:12px;color:var(--muted)" data-no="${p.id}">Refuser</button></div></div>`).join(""):`<div class="empty">Aucun compte en attente.</div>`}</div>`;
+  <div class="list">${S.pending.length?S.pending.map(p=>`<div class="medrow"><div class="ic">${IC.user}</div><div><b>${esc((p.first_name||"")+" "+(p.last_name||""))}</b><small>Né(e) le ${fmtDate(p.birth_date)} · Tél. ${esc(p.phone||"—")}${S.pendingMail?.[p.id]?` · <a href="mailto:${esc(S.pendingMail[p.id])}" translate="no">${esc(S.pendingMail[p.id])}</a>`:""} · inscrit ${fmt(p.created_at)}</small>${(()=>{ const m=recMatch(p); return m?`<div class="recmatch">📇 Une fiche existe pour ce patient (créée par ${esc(teamName(m.created_by))}, tél. ${esc(m.phone||"—")}). <button class="linkbtn" data-rlink="${m.id}|${p.id}">Relier le compte à la fiche</button></div>`:""; })()}</div><div class="acts"><button class="mini" data-ok="${p.id}">Valider</button><button class="linkbtn" style="font-size:12px;color:var(--muted)" data-no="${p.id}">Refuser</button></div></div>${S.refuseFor===p.id?refusePanelHTML(p):""}`).join(""):`<div class="empty">Aucun compte en attente.</div>`}</div>
+  ${clarHTML()}`;
 }
 const recMatch = p => (S.records||[]).find(r=>r.birth_date===p.birth_date&&norm((r.first_name||"").trim())===norm((p.first_name||"").trim())&&norm((r.last_name||"").trim())===norm((p.last_name||"").trim()));
 function bindAccounts(){
@@ -7197,7 +7230,7 @@ function bindAccounts(){
   $$("[data-kok]").forEach(b=>b.onclick=async()=>{ if(await run(()=>sb.rpc("set_child_status",{p_child:b.dataset.kok,p_status:"active"}),"Enfant validé · parents prévenus")) await refresh(); });
   $$("[data-kno]").forEach(b=>b.onclick=async()=>{ if(await run(()=>sb.rpc("set_child_status",{p_child:b.dataset.kno,p_status:"blocked"}),"Ajout refusé · parents prévenus")) await refresh(); });
   $$("[data-ok]").forEach(b=>b.onclick=async()=>{ if(await run(()=>sb.rpc("set_patient_status",{p_patient:b.dataset.ok,p_status:"active"}),"Compte validé")) await refresh(); });
-  $$("[data-no]").forEach(b=>b.onclick=async()=>{ if(await run(()=>sb.rpc("set_patient_status",{p_patient:b.dataset.no,p_status:"blocked"}),"Compte refusé")) await refresh(); });
+  $$("[data-no]").forEach(b=>b.onclick=()=>{ S.refuseFor=S.refuseFor===b.dataset.no?null:b.dataset.no; render(); setTimeout(()=>$("#rf-msg")?.focus(),50); });
 }
 
 /* ----- équipe (administrateur) ----- */
@@ -7758,7 +7791,7 @@ function navGroups(){
      {cs:"patients",ic:IC.user,t:"Fiches patients"},
      ...(isGPme()?[{cs:"visits",ic:SI.house,t:"Visites à domicile"}]:[]),
      {cs:"waitlist",ic:SI.hourglass,t:"Listes d'attente"},
-     ...(isAdmin()?[{cs:"accounts",ic:SI.ucheck,t:"Comptes à valider",n:S.pending.length+(S.pendingKids||[]).length}]:[])]},
+     ...(isAdmin()?[{cs:"accounts",ic:SI.ucheck,t:"Comptes à valider",n:S.pending.length+(S.pendingKids||[]).length+(S.clar||[]).length}]:[])]},
    {h:"Équipe",ic:SI.team,it:[
      {cs:"messages",ic:SI.chat,t:"Messages",n:teamUnread()},
      ...(S.casesOk?[{cs:"cases",ic:SI.handover,t:"Discussions de cas",n:casesUnread()}]:[]),
