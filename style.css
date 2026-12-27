@@ -2657,3 +2657,4 @@ body.sidenav{
 :root[data-theme="dark"] .frc.envie,:root[data-theme="dark"] .frb[aria-pressed="true"].envie{background:#173a30;color:#7fdcbc}
 :root[data-theme="dark"] .frc.possible,:root[data-theme="dark"] .frb[aria-pressed="true"].possible{background:#1b2e45;color:#93c2f5}
 :root[data-theme="dark"] .frc.non,:root[data-theme="dark"] .frb[aria-pressed="true"].non{background:#45201f;color:#ffaaa5}
+.pfdanger .btn.danger{background:var(--danger);color:#fff;border-color:var(--danger)}

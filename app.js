@@ -1553,7 +1553,11 @@ function labRt(){ clearTimeout(labTimer); labTimer=setTimeout(async()=>{
 setInterval(()=>{ if(!S.me||S.me.role==="patient"||S.me.status!=="active") return;
   if(canLab()&&labOpen()) labRt();
   if((S.help?.alerts||[]).some(a=>a.sender===S.me.id)) helpRt(); },4000);
-["visibilitychange","focus"].forEach(ev=>window.addEventListener(ev,()=>{ if(document.hidden||!S.me||S.me.role==="patient"||S.me.status!=="active") return; labRt(); helpRt(); }));
+// retour sur l'app : on rafraîchit labo et aide, mais un peu après, pour ne pas redessiner l'écran
+// au milieu du clic qui a ramené la fenêtre au premier plan (ce clic était sinon perdu)
+let focusRtT=0;
+["visibilitychange","focus"].forEach(ev=>window.addEventListener(ev,()=>{ if(document.hidden||!S.me||S.me.role==="patient"||S.me.status!=="active") return;
+  clearTimeout(focusRtT); focusRtT=setTimeout(()=>{ labRt(); helpRt(); },600); }));
 // veille des médecins : toutes les 5 s, une petite lecture vérifie s'il y a un passage du labo pour moi,
 // au cas où le « temps réel » aurait décroché (veille de l'ordinateur, Wi-Fi…). Le rythme vient d'un worker :
 // contrairement aux minuteries de la page, il n'est pas ralenti quand l'app est réduite ou en arrière-plan.
@@ -2007,7 +2011,10 @@ async function stripOpen(){
     w.addEventListener("keydown",e=>{ if(e.key==="Escape"&&STRIP.menu){ STRIP.menu=null; stripRender(); stripFit(); } });
     let rz=0; w.addEventListener("resize",()=>{ clearTimeout(rz); rz=setTimeout(()=>{ if(!STRIP.menu) stripRender(); },120); });
     w.addEventListener("keydown",e=>{ if(e.ctrlKey&&e.altKey&&(e.code==="KeyA"||e.key==="a"||e.key==="A")){ e.preventDefault(); helpSend("urgence",helpPlace(),true); } });
-    stripRender(); render();
+    stripRender();
+    // le menu de l'app (bouton « bande flottante ») est mis à jour un peu après : redessiner tout de suite
+    // annulerait le clic qui vient d'ouvrir la bande (ouverture automatique au premier clic)
+    setTimeout(()=>{ if(S.me) render(); },800);
   }catch(e){ console.error(e); toast("La bande flottante n'a pas pu s'ouvrir."); }
 }
 function stripClose(){ try{ if(STRIP.win) STRIP.win.close(); }catch(e){} STRIP.win=null; }
@@ -2016,11 +2023,13 @@ function stripClose(){ try{ if(STRIP.win) STRIP.win.close(); }catch(e){} STRIP.w
 // une fois par ouverture de l'app. Fermée à la main ensuite : elle ne revient qu'à la prochaine ouverture.
 const stripAuto = () => { try{ return localStorage.getItem("cmpl_strip_auto")!=="0"; }catch(e){ return true; } };
 let stripAutoDone=false;
-["pointerdown","keydown"].forEach(ev=>document.addEventListener(ev,e=>{
+// ouverte APRÈS le clic (et non au moment où on appuie) : sinon la nouvelle fenêtre « vole » le clic,
+// qui était perdu ; le navigateur autorise encore l'ouverture quelques secondes après le geste
+["click","keydown"].forEach(ev=>document.addEventListener(ev,e=>{
   if(stripAutoDone||!stripOK()||!stripAuto()||!S.me||S.me.role==="patient"||S.me.status!=="active"||S.mfa) return;
   if(e.target&&e.target.closest&&e.target.closest("[data-stripauto],[data-lcstrip],[data-strip]")) return;
-  stripAutoDone=true; if(!STRIP.win) stripOpen();
-},{capture:true}));
+  stripAutoDone=true; setTimeout(()=>{ if(!STRIP.win) stripOpen(); },250);
+}));
 setInterval(()=>{ if(STRIP.win) stripRender(); },60000);   // temps d'attente à jour
 
 // ---------- Notifications push (téléphone et ordinateur, même app fermée) ----------
@@ -2920,7 +2929,7 @@ function patientReq(a){
    ===================================================================== */
 // Agenda Rosa des professionnels : chacun s'y connecte avec son propre compte Rosa
 const ROSA_PRO_URL="https://hp-calendar.rosa.be/";
-const APP_VERSION="20261224c";
+const APP_VERSION="20261227c";
 const versionHTML = () => `<p class="hint appver" translate="no">Version ${APP_VERSION}</p>`;
 const ROLE_LABEL={secretariat:"Secrétariat",provider:"Prestataire",admin:"Administrateur",gestion:"Administration",patient:"Patient"};
 const isDesk = () => S.me.role==="secretariat"||S.me.role==="admin";
@@ -4592,8 +4601,29 @@ function pfileHTML(){
       ${reqs.map(r=>`<button type="button" class="drow" data-pfreq="${r.id}"><span class="dic">${IEMO[r.type]||"📋"}</span><span class="dtx"><b>${TYPES[r.type]?.label||"Demande"}</b><small>${fmt(r.created_at)}</small></span>${dueTagI(r)}</button>`).join("")}
       ${tasks.map(t=>`<button type="button" class="drow" data-dtask="${t.id}"><span class="dic">${isExam(t)?"🧪":"✅"}</span><span class="dtx"><b>${esc(isExam(t)?(t.exam_types||[]).join(", "):t.title)}</b><small>${isExam(t)?(t.exam_results_at?"résultats reçus, à communiquer":"en attente des résultats"):"pour "+esc(taskForLabel(t))}</small></span>${t.due_date?`<span class="ddue${t.due_date<todayISO()?" late":""}">${new Date(t.due_date+"T12:00").toLocaleDateString(LOC,{day:"numeric",month:"short"})}</span>`:""}</button>`).join("")}
       ${reqs.length||tasks.length?"":`<p class="dempty">Aucune demande ni tâche en cours.</p>`}</section>
+    ${k==="c"&&isAdmin()&&!p.removed_at?`<section class="card pfcard pfdanger"><header><h3>⚙️ Compte enfant</h3></header>
+      <p class="hint">Retirer ${esc(p.first_name||"l'enfant")} de l'app : ses parents ne le verront plus et ne pourront plus faire de demande pour lui. Ses conversations passées restent conservées. Les parents reçoivent le message ci-dessous.</p>
+      ${S.pfRmKid===id?`<label class="fld">Message aux parents<textarea id="pf-rmmsg" rows="4" maxlength="1000">${esc(`Bonjour,\n\nLe centre a retiré ${p.first_name||"votre enfant"} de votre famille dans l'app CMPL.\n\nPour toute question, contactez le secrétariat au 02/781.18.75.\n\nL'équipe du Centre Médical Prince de Liège`)}</textarea></label>
+      <p class="hint small">Pas d'information médicale : le message peut s'afficher sur l'écran verrouillé ou arriver par e-mail.</p>
+      <div class="btnrow"><button type="button" class="btn danger" id="pf-rmgo">Retirer et envoyer le message</button><button type="button" class="btn ghost" id="pf-rmx">Annuler</button></div>`
+      :`<button type="button" class="btn ghost tdel" id="pf-rmkid">Retirer cet enfant de l'app</button>`}</section>`:""}
    </div></div>`;
 }
+
+// retrait d'un compte enfant par un administrateur (délégué : résiste à un nouveau rendu pendant le clic)
+document.addEventListener("click",async e=>{
+  if(!S.pf||S.cscreen!=="pfile"||S.pf.k!=="c") return;
+  const id=S.pf.id, p=pfPerson("c",id); if(!p) return;
+  if(e.target.closest("#pf-rmkid")){ S.pfRmKid=id; render(); const t=$("#pf-rmmsg"); if(t){ t.focus(); t.scrollIntoView({block:"center"}); } return; }
+  if(e.target.closest("#pf-rmx")){ S.pfRmKid=null; render(); return; }
+  const rg=e.target.closest("#pf-rmgo"); if(!rg) return;
+  const msg=($("#pf-rmmsg")?.value||"").trim();
+  if(!msg){ toast("Écrivez un message pour les parents."); return; }
+  if(!confirmInline(rg,`Retirer ${p.first_name||"l'enfant"} ?`)) return;
+  rg.disabled=true;
+  if(await run(()=>sb.rpc("admin_remove_child",{p_child:id,p_message:msg}),`${p.first_name||"L'enfant"} a été retiré · message envoyé aux parents`)){ p.removed_at=new Date().toISOString(); S.pfRmKid=null; S.cscreen=S.pfBack&&S.pfBack!=="pfile"?S.pfBack:"dash"; render(); }
+  else rg.disabled=false;
+});
 function bindPfile(){
   const {k,id}=S.pf, p=pfPerson(k,id); if(!p) return;
   $("#pf-back").onclick=()=>{ S.cscreen=S.pfBack&&S.pfBack!=="pfile"?S.pfBack:"dash"; S.pfEdit=null; render(); };
