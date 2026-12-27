@@ -2658,3 +2658,7 @@ body.sidenav{
 :root[data-theme="dark"] .frc.possible,:root[data-theme="dark"] .frb[aria-pressed="true"].possible{background:#1b2e45;color:#93c2f5}
 :root[data-theme="dark"] .frc.non,:root[data-theme="dark"] .frb[aria-pressed="true"].non{background:#45201f;color:#ffaaa5}
 .pfdanger .btn.danger{background:var(--danger);color:#fff;border-color:var(--danger)}
+
+.pxwarn{display:flex;gap:10px;align-items:flex-start;background:#fbefd5;color:#5a3d0c;border-radius:16px;padding:10px 14px;margin:8px 0;font-size:14px;line-height:1.45}
+:root[data-theme="dark"] .pxwarn{background:#3a2e14;color:#f0d9a8}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .pxwarn{background:#3a2e14;color:#f0d9a8}}

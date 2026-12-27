@@ -234,11 +234,14 @@ const isGP = a => a.specialite===GP;
 /* ---------- Ma famille : enfants de moins de 16 ans ---------- */
 const CHILD_MAX_AGE=16;
 const famKids = () => (S.family?.children||[]);
-const kids = () => famKids().filter(c=>c.status==="active"&&c.age<CHILD_MAX_AGE);
+// enfants pour lesquels je suis « proche mandaté » (migration 116) : rendez-vous, question, renouvellement seulement
+const PROXY_FLOWS=["rdv","question","prescription"];
+const proxyKids = () => (S.proxy?.mine||[]).map(x=>({id:x.child_id,first_name:x.first_name,last_name:x.last_name,birth_date:x.birth_date,status:"active",age:x.age,proxy:true,by:x.by,relation:x.relation}));
+const kids = () => [...famKids().filter(c=>c.status==="active"&&c.age<CHILD_MAX_AGE), ...(PROXY_FLOWS.includes(S.flow)?proxyKids().filter(c=>c.age<CHILD_MAX_AGE&&!famKids().some(f=>f.id===c.id)):[])];
 const kidLabel = c => { const same=kids().filter(x=>x.first_name===c.first_name).length>1; return `Pour ${c.first_name}${same?` (${new Date(c.birth_date).getFullYear()})`:""}`; };
 const pourOptions = () => ["Pour moi", ...kids().map(kidLabel)];
 const kidFromPour = v => kids().find(c=>kidLabel(c)===v)||null;
-const childInfo = id => id ? (famKids().find(c=>c.id===id) || S.children?.[id] || null) : null;
+const childInfo = id => id ? (famKids().find(c=>c.id===id) || proxyKids().find(c=>c.id===id) || S.children?.[id] || null) : null;
 const childFirst = id => childInfo(id)?.first_name || "votre enfant";
 
 /* ---------- congés et absences ---------- */
@@ -353,7 +356,7 @@ gAlt("rapport","details",[
   {id:"fichiers",kind:"files",optional:true,q:"Un formulaire à compléter ? Ajoutez-le maintenant (photo, scan ou PDF). Sinon, continuez."}]);
 gAlt("document","note",null);
 { const n=FLOWS.rapport.find(x=>x.kind==="note"&&/formulaire à compléter/.test(x.q)); if(n) n.g={kind:"note",q:"Le médecin vous répond ici. Il peut vous proposer un rendez-vous si un examen est nécessaire."}; }
-const LABELS={doc:"Document",fichiers:"Fichiers",note:"Message",de:"De",pour:"Pour",specialite:"Consultation",medecin:"Prestataire",equipe:"Autre médecin de l'équipe",motif:"Motif",delai:"Pour quand",urgence:"Délai souhaité",details:"Détails",moment:"Disponibilités",lieu:"Lieu",
+const LABELS={mandataire:"Demande faite par",doc:"Document",fichiers:"Fichiers",note:"Message",de:"De",pour:"Pour",specialite:"Consultation",medecin:"Prestataire",equipe:"Autre médecin de l'équipe",motif:"Motif",delai:"Pour quand",urgence:"Délai souhaité",details:"Détails",moment:"Disponibilités",lieu:"Lieu",
  sujet:"Sujet",depuis:"Depuis",texte:"Question",medicament:"Médicaments",historique:"Déjà prescrit",nouveau:"Choix",remarque:"Remarque",
  examen:"Examen",quand:"Date",demandeur:"Demandé par",contact:"Contact souhaité",
  premiere:"Première consultation",deja_vu:"Déjà consulté",raison:"Raison",destinataire:"Rapport pour",echeance:"Pour quand",
@@ -1049,7 +1052,8 @@ async function loadPatient(){
   await loadGuided();
   try{ const ab=await sb.rpc("provider_absences"); S.absences=ab.error?[]:(ab.data||[]); }catch(e){ S.absences=[]; }
   loadPhotos();
-  if(S.me.status==="active"){ const f=await sb.rpc("my_family"); S.family=f.error?null:f.data; }
+  if(S.me.status==="active"){ const f=await sb.rpc("my_family"); S.family=f.error?null:f.data;
+    const px=await Promise.resolve(sb.rpc("my_proxies")).catch(e=>({error:e})); S.proxy=px.error?null:px.data; }
   await Promise.all([loadProviderAvatars(), loadAvatars([uid, ...S.reqs.flatMap(r=>(r.messages||[]).filter(m=>!m.from_patient).map(m=>m.author_id))])]);
 }
 async function loadStaff(){
@@ -2632,18 +2636,57 @@ function bindContacts(){
     if(await run(()=>sb.from("profiles").update(upd).eq("id",S.me.id),"Contacts enregistrés")){ Object.assign(S.me,upd); S.cdraft=null; again(); } };
 }
 
+
+/* ----- proches mandatés (migration 116) ----- */
+const PROXY_REL=["Grand-mère","Grand-père","Tante","Oncle","Frère ou sœur majeur(e)","Autre proche"];
+function proxyMineHTML(){ const P=S.proxy; if(!P) return "";
+  const inv=(P.invites||[]).map(i=>`<div class="famnote"><b>${esc(i.by||"Un parent")}</b> vous propose de pouvoir <b>demander un rendez-vous, poser une question ou demander un renouvellement</b> pour <b>${esc(i.first_name)}</b> (vous : ${esc(i.relation)}). Vous ne verrez que les demandes que vous faites vous-même.
+    <div class="btnrow"><button class="btn" data-pxresp="${i.id}" data-acc="1">Accepter</button><button class="btn ghost" data-pxresp="${i.id}" data-acc="0">Refuser</button></div></div>`).join("");
+  const mine=(P.mine||[]).length?`<h4>Enfants que j'accompagne</h4><div class="list">${P.mine.map(x=>`<div class="medrow"><div class="ic">👵</div><div><b>${esc(x.first_name+" "+x.last_name)}</b><small>Mandaté(e) par ${esc(x.by||"un parent")} · jusqu'au ${fmtDate(x.expires_at)}</small></div><div class="acts"><button class="linkbtn" style="font-size:12px;color:var(--muted)" data-pxrev="${x.id}" data-self="1">Renoncer</button></div></div>`).join("")}</div>
+    <p class="hint">Vous pouvez demander pour eux un rendez-vous, poser une question ou demander un renouvellement : choisissez leur prénom à l'étape « C'est pour qui ? ». Seules vos propres demandes vous sont visibles ; les parents voient tout.</p>`:"";
+  return inv+mine; }
+function proxyCardHTML(){ if(!S.proxy) return "";
+  const ok=famKids().filter(c=>c.status==="active"&&c.age<CHILD_MAX_AGE); if(!ok.length) return "";
+  const G=S.proxy.given||[], soon=x=>x.expires_at&&new Date(x.expires_at)-Date.now()<60*864e5;
+  return `<h4>Proches mandatés</h4>
+   <p class="hint">Un grand-parent ou un autre proche accompagne parfois votre enfant ? Mandatez-le : avec son propre compte (validé par le centre), il pourra <b>demander un rendez-vous, poser une question ou demander un renouvellement</b> pour cet enfant. Il ne verra que ses propres demandes, jamais les vôtres. Vous voyez tout ce qu'il envoie. Mandat d'un an, renouvelable, que vous pouvez retirer à tout moment.</p>
+   ${G.length?`<div class="list">${G.map(x=>{ const c=famKids().find(k=>k.id===x.child_id);
+     return `<div class="medrow"><div class="ic">👵</div><div><b>${esc(x.name)}</b><small>${esc(x.relation)} · pour ${esc(c?.first_name||"")} · ${x.accepted?`jusqu'au ${fmtDate(x.expires_at)}`:"invitation en attente"}</small></div>
+       <div class="acts">${x.accepted&&soon(x)?`<button class="linkbtn" data-pxrenew="${x.id}">Renouveler</button>`:""}<button class="linkbtn" style="font-size:12px;color:var(--muted)" data-pxrev="${x.id}">Retirer</button></div></div>`; }).join("")}</div>`:""}
+   <details class="famadd"><summary>Mandater un proche</summary>
+    <div class="row2"><label class="fld">Pour<select id="px-kid">${ok.map(c=>`<option value="${c.id}">${esc(c.first_name)}</option>`).join("")}</select></label>
+     <label class="fld">Lien<select id="px-rel">${PROXY_REL.map(r=>`<option>${esc(r)}</option>`).join("")}</select></label></div>
+    <label class="fld">E-mail du compte du proche<input id="px-email" type="email" autocomplete="off" placeholder="adresse utilisée pour se connecter à l'app"></label>
+    <p class="hint small">Le proche doit avoir son propre compte dans l'app, validé par le centre. ${(S.family?.parents||[]).length>1?"L'autre parent sera prévenu.":""}</p>
+    <div class="btnrow"><button class="btn" id="px-go">Envoyer l'invitation</button></div></details>`; }
+document.addEventListener("click",async e=>{
+  if(!S.me||S.me.role!=="patient") return;
+  const reload=async()=>{ await loadPatient(); render(); setTimeout(()=>$("#family")?.scrollIntoView({block:"start"}),50); };
+  const g=e.target.closest("#px-go"); if(g){ e.preventDefault(); const em=$("#px-email").value.trim();
+    if(!/^\S+@\S+\.\S+$/.test(em)) return toast("Indiquez l'adresse e-mail du compte du proche.");
+    g.disabled=true; const {data,error}=await sb.rpc("proxy_invite",{p_child:$("#px-kid").value,p_email:em,p_relation:$("#px-rel").value}); g.disabled=false;
+    if(error) return toast(frError(error)); toast(data||"Invitation envoyée"); await reload(); return; }
+  const r=e.target.closest("[data-pxresp]"); if(r){ e.preventDefault(); const acc=r.dataset.acc==="1";
+    if(await run(()=>sb.rpc("proxy_respond",{p_id:+r.dataset.pxresp,p_accept:acc}),acc?"Vous pouvez maintenant faire des demandes pour cet enfant":"Invitation refusée")) await reload(); return; }
+  const v=e.target.closest("[data-pxrev]"); if(v){ e.preventDefault(); if(!confirmInline(v,v.dataset.self?"Renoncer ?":"Retirer ce proche ?")) return;
+    if(await run(()=>sb.rpc("proxy_revoke",{p_id:+v.dataset.pxrev}),v.dataset.self?"Vous ne faites plus de demandes pour cet enfant":"Le proche ne peut plus faire de demandes pour cet enfant")) await reload(); return; }
+  const n=e.target.closest("[data-pxrenew]"); if(n){ e.preventDefault();
+    if(await run(()=>sb.rpc("proxy_renew",{p_id:+n.dataset.pxrenew}),"Mandat prolongé d'un an")) await reload(); return; }
+});
 /* ----- Ma famille (Mon compte) ----- */
 function familyCardHTML(){
   const F=S.family||{parents:[],children:[],invites:[],sent:[]}, others=(F.parents||[]).filter(p=>!p.me);
   const st=c=>c.status==="pending"?`<span class="pill st-encours">En attente de validation</span>`:c.status==="blocked"?`<span class="pill st-traite">Non validé</span>`:c.age>=CHILD_MAX_AGE?`<span class="pill st-traite">${c.age} ans : propre compte</span>`:`<span class="pill st-reply">Validé</span>`;
   return `<section class="card family" id="family"><h3>Ma famille</h3>
    <p class="hint">Ajoutez vos enfants de moins de 16 ans pour faire des demandes en leur nom (rendez-vous, questions, prescriptions…). Le centre vérifie chaque enfant avant la première demande. À 16 ans, l'enfant crée son propre compte.</p>
+   ${proxyMineHTML()}
    ${(F.invites||[]).map(i=>`<div class="famnote"><b>${esc(i.from||"Un parent")}</b> vous invite à suivre ensemble les demandes de vos enfants.<div class="btnrow"><button class="btn" data-inv="${i.id}" data-acc="1">Accepter</button><button class="btn ghost" data-inv="${i.id}" data-acc="0">Refuser</button></div></div>`).join("")}
    ${famKids().length?`<div class="list">${famKids().map(c=>`<div class="medrow"><div class="ic">${IC.user}</div><div><b>${esc(c.first_name+" "+c.last_name)}</b><small>Né(e) le ${fmtDate(c.birth_date)}</small></div><div class="acts">${st(c)}<button class="linkbtn" style="font-size:12px;color:var(--muted)" data-rmkid="${c.id}">Retirer</button></div></div>`).join("")}</div>`:""}
    <details class="famadd" ${famKids().length?"":"open"}><summary>Ajouter un enfant</summary>
     <div class="row2"><label class="fld">Prénom<input id="k-first" autocomplete="off"></label><label class="fld">Nom<input id="k-last" value="${esc(S.me.last_name||"")}" autocomplete="off"></label></div>
     <label class="fld">Date de naissance<input id="k-birth" type="date"></label>
     <div class="btnrow"><button class="btn" id="k-add">Ajouter</button></div></details>
+   ${proxyCardHTML()}
    <h4>Autre parent</h4>
    ${others.length?`<p>${others.map(p=>`<b>${esc(`${p.first_name||""} ${p.last_name||""}`.trim()||"Autre parent")}</b>`).join(", ")} suit aussi les demandes des enfants.</p><button class="linkbtn" id="f-leave">Quitter cette famille</button>`
    :`<p class="hint">L'autre parent peut suivre les demandes des enfants avec son propre compte (validé). Indiquez l'adresse e-mail de son compte : il recevra une invitation.</p>
@@ -2929,7 +2972,7 @@ function patientReq(a){
    ===================================================================== */
 // Agenda Rosa des professionnels : chacun s'y connecte avec son propre compte Rosa
 const ROSA_PRO_URL="https://hp-calendar.rosa.be/";
-const APP_VERSION="20261228a";
+const APP_VERSION="20261228b";
 const versionHTML = () => `<p class="hint appver" translate="no">Version ${APP_VERSION}</p>`;
 const ROLE_LABEL={secretariat:"Secrétariat",provider:"Prestataire",admin:"Administrateur",gestion:"Administration",patient:"Patient"};
 const isDesk = () => S.me.role==="secretariat"||S.me.role==="admin";
@@ -5695,6 +5738,7 @@ function detailHTML(){
      :seenSinceLast(r)?`<div class="seenrow"><span class="seenok">✓ Patient prévenu ${fmt(seenSinceLast(r).created_at)}</span></div>`:""):""}
    ${notesHTML(r)}
    ${reasonBannerHTML(r)}
+   ${r.answers?.mandataire&&!r.purged_at?`<div class="pxwarn">👵 <span><b>Demande faite par un proche mandaté</b> : ${esc(r.answers.mandataire)}. Il ne voit que cette conversation. Ne lui transmettez que ce qui concerne sa demande ; pour une information médicale sensible, adressez-vous aux parents.</span></div>`:""}
    ${r.purged_at?"":`<dl class="qa">${Object.entries(r.answers||{}).filter(([k,v])=>!HIDDEN_KEYS.has(k)&&!(k==="fichiers"&&!v)).map(([k,v])=>`<div><dt>${esc(LABELS[k]||k)}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>`}
    ${items.some(i=>i.decision)?`<div class="itemlist">${items.filter(i=>i.decision).map(i=>`<div><span>${esc(i.label)}<small class="qty">${qtyText(i.quantity||1)}</small></span><span class="dtag ${i.decision==="accorde"?"ok":"no"}">${i.decision==="accorde"?"Accordé":"Refusé"}</span></div>`).join("")}</div>`:""}
    ${msgsOf(r).length||(r.request_updates||[]).length||r.purged_at||!open?chatHTML(r,"centre"):""}
