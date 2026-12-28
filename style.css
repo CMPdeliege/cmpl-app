@@ -2328,7 +2328,7 @@ span.medit{font-style:italic}
 .dtwrap{display:flex;align-items:stretch;gap:6px;width:100%}
 .dtwrap .dttxt{flex:1;min-width:0}
 .dtbtn{position:relative;flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;min-width:44px;border:1px solid var(--line,#e5ddd2);border-radius:12px;background:var(--card,#fff);font-size:18px;cursor:pointer;overflow:hidden}
-.dtbtn .dtnative{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;margin:0;padding:0;border:0;font-size:16px}
+.dtbtn .dtnative{position:absolute;inset:0;width:100%;height:100%;min-width:0;max-width:100%;-webkit-appearance:none;appearance:none;opacity:0;cursor:pointer;margin:0;padding:0;border:0;font-size:16px}
 .dtbtn .dtnative::-webkit-calendar-picker-indicator{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
 .dtwrap .dttxt{font:inherit;color:var(--ink);background:var(--surface);border:1.5px solid var(--line);border-radius:10px;padding:7px 10px;width:100%}
 .form .fld .dtwrap .dttxt{padding:10px 12px}
@@ -2667,3 +2667,8 @@ body.sidenav{
 .refpanel textarea{width:100%;font-size:14px;line-height:1.45}
 .clarmsg{margin:6px 0 0;padding:8px 10px;background:var(--surface-2,#fbede4);border-radius:12px;font-size:14px;white-space:pre-wrap}
 .refpanel .btn.danger{background:var(--danger);color:#fff;border-color:var(--danger)}
+
+.offnot{margin:14px 0 6px;border:1px solid var(--line);border-radius:16px;padding:10px 14px;background:var(--surface)}
+.offnot summary{cursor:pointer;display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap}
+.offnot summary small{color:var(--muted);font-weight:600}
+.offlist{display:flex;flex-direction:column;gap:6px;margin:10px 0 4px}

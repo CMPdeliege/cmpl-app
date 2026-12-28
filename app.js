@@ -2674,6 +2674,23 @@ document.addEventListener("click",async e=>{
   const n=e.target.closest("[data-pxrenew]"); if(n){ e.preventDefault();
     if(await run(()=>sb.rpc("proxy_renew",{p_id:+n.dataset.pxrenew}),"Mandat prolongé d'un an")) await reload(); return; }
 });
+
+/* ----- pendant mes congés et absences : me prévenir quand même de… (migration 119) ----- */
+const OFF_CATS=[["urgentes","🔴 Mes demandes urgentes (haute priorité)"],["demandes","Mes autres demandes de patients"],["equipe","Les messages de l'équipe"],["aide","Les demandes d'aide et urgences de l'équipe"],["labo","Le passage du laboratoire"],["taches","Mes tâches et rappels"]];
+function offNotifyHTML(s){ if(!s||!("off_notify" in s)) return "";
+  const on=new Set(s.off_notify||[]), n=on.size;
+  return `<details class="offnot"${n?" open":""}><summary><b>Pendant mes congés et absences, me prévenir quand même de…</b><small>${n?`${n} choix`:"rien (par défaut)"}</small></summary>
+    <div class="offlist">${OFF_CATS.map(([k,l])=>`<label class="chk2"><input type="checkbox" data-offn="${k}" ${on.has(k)?"checked":""}> ${l}</label>`).join("")}</div>
+    <p class="hint small">Notifications du téléphone uniquement, jamais d'e-mail pendant une absence. Le renvoi vers un collègue continue de fonctionner. Enregistré dès que vous cochez.</p></details>`; }
+document.addEventListener("change",async e=>{
+  const c=e.target.closest("[data-offn]"); if(!c||!S.me||!S.settings) return;
+  const cur=new Set(S.settings.off_notify||[]); c.checked?cur.add(c.dataset.offn):cur.delete(c.dataset.offn);
+  const v=[...cur]; c.disabled=true;
+  const {error}=await sb.from("staff_settings").upsert({user_id:S.me.id,off_notify:v}); c.disabled=false;
+  if(error){ c.checked=!c.checked; toast("Réglage non enregistré. Réessayez."); return; }
+  S.settings={...S.settings,off_notify:v}; const sm=c.closest("details")?.querySelector("summary small"); if(sm) sm.textContent=v.length?`${v.length} choix`:"rien (par défaut)";
+  toast("Enregistré");
+});
 /* ----- Ma famille (Mon compte) ----- */
 function familyCardHTML(){
   const F=S.family||{parents:[],children:[],invites:[],sent:[]}, others=(F.parents||[]).filter(p=>!p.me);
@@ -2973,7 +2990,7 @@ function patientReq(a){
    ===================================================================== */
 // Agenda Rosa des professionnels : chacun s'y connecte avec son propre compte Rosa
 const ROSA_PRO_URL="https://hp-calendar.rosa.be/";
-const APP_VERSION="20261228c";
+const APP_VERSION="20261228d";
 const versionHTML = () => `<p class="hint appver" translate="no">Version ${APP_VERSION}</p>`;
 const ROLE_LABEL={secretariat:"Secrétariat",provider:"Prestataire",admin:"Administrateur",gestion:"Administration",patient:"Patient"};
 const isDesk = () => S.me.role==="secretariat"||S.me.role==="admin";
@@ -7396,11 +7413,12 @@ function settingsHTML(){
     <label class="fld">Demandes de rendez-vous qui me sont adressées<select id="s-rdv">${RDV_MODES.map(([v,t])=>`<option value="${v}" ${(P.byId(S.me.provider_id)?.rdv_mode||"secretariat")===v?"selected":""}>${t}</option>`).join("")}</select></label>
     <p class="hint">Seulement quand le patient dit vous avoir déjà consulté (sinon : toujours au secrétariat). « Directement chez moi » : vous fixez le créneau vous-même, ou vous transférez la demande au secrétariat.</p></section>`:""}
    <section class="card"><h3>Mes congés</h3>
-    <p class="hint">Pendant chaque période, vous êtes automatiquement considéré(e) comme absent(e) : vous ne recevez plus aucune notification ni e-mail (sauf alertes de sécurité), les messages de vos collègues vous attendent dans l'app, et les demandes de patients vont au collègue choisi ci-dessous (ou au secrétariat si vous n'en choisissez pas)${S.me.provider_id?" et les patients qui vous écrivent reçoivent une réponse automatique avec votre date de retour":""}. Les patients voient vos dates d'absence, jamais le motif.</p>
+    <p class="hint">Pendant chaque période, vous êtes automatiquement considéré(e) comme absent(e) : vous ne recevez plus aucune notification ni e-mail (sauf alertes de sécurité et ce que vous cochez ci-dessous), les messages de vos collègues vous attendent dans l'app, et les demandes de patients vont au collègue choisi ci-dessous (ou au secrétariat si vous n'en choisissez pas)${S.me.provider_id?" et les patients qui vous écrivent reçoivent une réponse automatique avec votre date de retour":""}. Les patients voient vos dates d'absence, jamais le motif.</p>
     ${(S.leaves||[]).length?`<ul class="leavelist">${S.leaves.map(l=>`<li><span>Du <b>${fmtDate(l.starts+"T12:00")}</b> au <b>${fmtDate(l.ends+"T12:00")}</b> inclus</span><button type="button" class="linkbtn" data-lvdel="${l.id}">Supprimer</button></li>`).join("")}</ul>`:`<p class="hint">Aucun congé programmé.</p>`}
     <div class="pgrid"><label class="fld">Du<input type="date" id="lv-from" min="${todayISO()}"></label><label class="fld">Au (inclus)<input type="date" id="lv-to" min="${todayISO()}"></label></div>
     <div class="btnrow"><button type="button" class="btn ghost" id="lv-add">Ajouter cette période</button></div>
     ${S.me.provider_id?`<label class="chk2"><input type="checkbox" id="s-lvauto" ${s.leave_auto!==false?"checked":""}> Pendant mes congés, répondre automatiquement aux patients qui m'écrivent (avec ma date de retour)</label>`:""}
+    ${offNotifyHTML(s)}
     <label class="fld">Pendant mes congés et absences, renvoyer mes notifications vers<select id="s-fw"><option value="">Ne pas renvoyer</option>${others.map(t=>`<option value="${t.id}" ${t.id===s.forward_to?"selected":""}>${esc((t.first_name||"")+" "+(t.last_name||""))} · ${ROLE_LABEL[t.role]}</option>`).join("")}</select></label>
    </section>
    <section class="card"><h3>Absence imprévue</h3>
