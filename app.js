@@ -2675,6 +2675,10 @@ document.addEventListener("click",async e=>{
     if(await run(()=>sb.rpc("proxy_renew",{p_id:+n.dataset.pxrenew}),"Mandat prolongé d'un an")) await reload(); return; }
 });
 
+const LV_DEFAULT="Bonjour,\nJe suis en congé jusqu'au [date] inclus. Votre message a bien été reçu et sera traité par [collègue] (ou à mon retour, le [retour]).";
+document.addEventListener("click",e=>{ const b=e.target.closest("[data-lvins]"); if(!b) return; const t=$("#s-lvmsg"); if(!t) return;
+  const a=t.selectionStart??t.value.length, z=t.selectionEnd??a, v=b.dataset.lvins; t.value=t.value.slice(0,a)+v+t.value.slice(z); t.focus(); t.selectionStart=t.selectionEnd=a+v.length; });
+document.addEventListener("change",e=>{ if(e.target.id==="s-lvauto"){ const bx=$("#s-lvbox"); if(bx) bx.hidden=!e.target.checked; } });
 /* ----- pendant mes congés et absences : me prévenir quand même de… (migration 119) ----- */
 const OFF_CATS=[["urgentes","🔴 Mes demandes urgentes (haute priorité)"],["demandes","Mes autres demandes de patients"],["equipe","Les messages de l'équipe"],["aide","Les demandes d'aide et urgences de l'équipe"],["labo","Le passage du laboratoire"],["taches","Mes tâches et rappels"]];
 function offNotifyHTML(s){ if(!s||!("off_notify" in s)) return "";
@@ -2990,7 +2994,7 @@ function patientReq(a){
    ===================================================================== */
 // Agenda Rosa des professionnels : chacun s'y connecte avec son propre compte Rosa
 const ROSA_PRO_URL="https://hp-calendar.rosa.be/";
-const APP_VERSION="20261228d";
+const APP_VERSION="20261229a";
 const versionHTML = () => `<p class="hint appver" translate="no">Version ${APP_VERSION}</p>`;
 const ROLE_LABEL={secretariat:"Secrétariat",provider:"Prestataire",admin:"Administrateur",gestion:"Administration",patient:"Patient"};
 const isDesk = () => S.me.role==="secretariat"||S.me.role==="admin";
@@ -7417,7 +7421,11 @@ function settingsHTML(){
     ${(S.leaves||[]).length?`<ul class="leavelist">${S.leaves.map(l=>`<li><span>Du <b>${fmtDate(l.starts+"T12:00")}</b> au <b>${fmtDate(l.ends+"T12:00")}</b> inclus</span><button type="button" class="linkbtn" data-lvdel="${l.id}">Supprimer</button></li>`).join("")}</ul>`:`<p class="hint">Aucun congé programmé.</p>`}
     <div class="pgrid"><label class="fld">Du<input type="date" id="lv-from" min="${todayISO()}"></label><label class="fld">Au (inclus)<input type="date" id="lv-to" min="${todayISO()}"></label></div>
     <div class="btnrow"><button type="button" class="btn ghost" id="lv-add">Ajouter cette période</button></div>
-    ${S.me.provider_id?`<label class="chk2"><input type="checkbox" id="s-lvauto" ${s.leave_auto!==false?"checked":""}> Pendant mes congés, répondre automatiquement aux patients qui m'écrivent (avec ma date de retour)</label>`:""}
+    ${S.me.provider_id?`<label class="chk2"><input type="checkbox" id="s-lvauto" ${s.leave_auto!==false?"checked":""}> Pendant mes congés, répondre automatiquement aux patients qui m'écrivent (avec ma date de retour)</label>${("leave_message" in s)?`<div id="s-lvbox" class="lvmsgbox" ${s.leave_auto!==false?"":"hidden"}>
+      <label class="fld">Mon message de congé <small>(laissez vide pour le texte habituel)</small><textarea id="s-lvmsg" rows="4" maxlength="800" placeholder="${esc("Exemple : "+LV_DEFAULT)}">${esc(s.leave_message||"")}</textarea></label>
+      <div class="lvins"><span class="hint small">Insérer :</span><button type="button" class="chip" data-lvins="[date]">dernier jour de congé</button><button type="button" class="chip" data-lvins="[retour]">jour de retour</button><button type="button" class="chip" data-lvins="[collègue]">collègue qui me remplace</button></div>
+      <p class="hint small">Ces repères sont remplacés automatiquement (ex. [date] → 10/01/2027). La ligne « Pour une question qui ne peut pas attendre, appelez le secrétariat au 02 781 18 75. Urgence vitale : 112. » est toujours ajoutée à la fin. Le message part une seule fois par demande, signé « ${esc(provName(S.me.provider_id))} · message automatique ».</p>
+     </div>`:""}`:""}
     ${offNotifyHTML(s)}
     <label class="fld">Pendant mes congés et absences, renvoyer mes notifications vers<select id="s-fw"><option value="">Ne pas renvoyer</option>${others.map(t=>`<option value="${t.id}" ${t.id===s.forward_to?"selected":""}>${esc((t.first_name||"")+" "+(t.last_name||""))} · ${ROLE_LABEL[t.role]}</option>`).join("")}</select></label>
    </section>
@@ -7465,7 +7473,9 @@ function bindSettings(){
     if(row.away_until&&row.away_until<new Date().toISOString().slice(0,10)) return toast("La date de retour est déjà passée.");
     row.team_after_hours=$("#s-teamafter")?.checked!==false;
     row.task_email=$("#s-taskmail")?.checked!==false;
+    if($("#s-lvmsg")) row.leave_message=$("#s-lvmsg").value.trim()||null;
     let res=await sb.from("staff_settings").upsert(row);
+    if(res.error&&/leave_message/.test(JSON.stringify(res.error))){ delete row.leave_message; res=await sb.from("staff_settings").upsert(row); }   // avant la migration 120
     if(res.error&&/task_email/.test(JSON.stringify(res.error))){ delete row.task_email; res=await sb.from("staff_settings").upsert(row); }   // avant la migration 080
     if(res.error&&/team_after_hours/.test(JSON.stringify(res.error))){ delete row.team_after_hours; res=await sb.from("staff_settings").upsert(row); }   // avant la migration 063
     if(res.error){ toast(frError(res.error)); return; }

@@ -2672,3 +2672,8 @@ body.sidenav{
 .offnot summary{cursor:pointer;display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap}
 .offnot summary small{color:var(--muted);font-weight:600}
 .offlist{display:flex;flex-direction:column;gap:6px;margin:10px 0 4px}
+
+.lvmsgbox{margin:6px 0 10px 28px}
+.lvmsgbox textarea{width:100%}
+.lvins{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0}
+.lvins .chip{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:4px 10px;font:inherit;font-size:13px;cursor:pointer}
