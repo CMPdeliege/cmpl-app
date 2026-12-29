@@ -2994,7 +2994,7 @@ function patientReq(a){
    ===================================================================== */
 // Agenda Rosa des professionnels : chacun s'y connecte avec son propre compte Rosa
 const ROSA_PRO_URL="https://hp-calendar.rosa.be/";
-const APP_VERSION="20261229a";
+const APP_VERSION="20261229b";
 const versionHTML = () => `<p class="hint appver" translate="no">Version ${APP_VERSION}</p>`;
 const ROLE_LABEL={secretariat:"Secrétariat",provider:"Prestataire",admin:"Administrateur",gestion:"Administration",patient:"Patient"};
 const isDesk = () => S.me.role==="secretariat"||S.me.role==="admin";
@@ -7470,7 +7470,8 @@ function bindSettings(){
       away:away.checked,away_until:$("#s-until").value||null,forward_to:$("#s-fw").value||null,
       away_message:am&&am.checked&&msg.value.trim()?msg.value.trim():null};
     if(row.away&&!row.forward_to&&!row.away_message) return toast(am?"Choisissez un collègue, ou activez le message automatique.":"Choisissez le collègue qui recevra vos notifications.");
-    if(row.away_until&&row.away_until<new Date().toISOString().slice(0,10)) return toast("La date de retour est déjà passée.");
+    if(!row.away) row.away_until=null;   // date d'une ancienne absence imprévue : ignorée
+    if(row.away&&row.away_until&&row.away_until<todayISO()) return toast("La date de retour de votre absence imprévue est déjà passée.");
     row.team_after_hours=$("#s-teamafter")?.checked!==false;
     row.task_email=$("#s-taskmail")?.checked!==false;
     if($("#s-lvmsg")) row.leave_message=$("#s-lvmsg").value.trim()||null;
