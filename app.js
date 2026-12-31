@@ -2994,7 +2994,7 @@ function patientReq(a){
    ===================================================================== */
 // Agenda Rosa des professionnels : chacun s'y connecte avec son propre compte Rosa
 const ROSA_PRO_URL="https://hp-calendar.rosa.be/";
-const APP_VERSION="20261229b";
+const APP_VERSION="20261231a";
 const versionHTML = () => `<p class="hint appver" translate="no">Version ${APP_VERSION}</p>`;
 const ROLE_LABEL={secretariat:"Secrétariat",provider:"Prestataire",admin:"Administrateur",gestion:"Administration",patient:"Patient"};
 const isDesk = () => S.me.role==="secretariat"||S.me.role==="admin";
@@ -4851,6 +4851,7 @@ async function loadOrg(){
   const [fl,ku]=await Promise.all([sb.from("staff_flair").select("*"), sb.from("kudos").select("*").order("created_at",{ascending:false}).limit(30)]);
   if(!fl.error) S.flair=Object.fromEntries((fl.data||[]).map(f=>[f.user_id,f])); if(!ku.error) S.kudos=ku.data||[];
   await loadPolls().catch(()=>{ S.pollOk=false; });
+  await loadPlants();
   S.orgLoaded=true;
 }
 const orgMissing = () => S.orgLoaded&&S.orgOk===false?`<div class="err">Cette rubrique sera disponible après la mise à jour de la base de données (migration 069).</div>`:"";
@@ -5258,7 +5259,7 @@ function checklistsHTML(){
   const C=S.cl||(S.cl={tab:"today",edit:null}), T=(S.cltpl||[]).filter(t=>t.active), td=todayISO();
   const tabs=`<div class="seg" role="group" aria-label="Vue"><button type="button" data-cltab="today" aria-pressed="${C.tab==="today"}">À faire</button><button type="button" data-cltab="hist" aria-pressed="${C.tab==="hist"}">Historique</button>${canRooms()?`<button type="button" data-cltab="manage" aria-pressed="${C.tab==="manage"}">⚙️ Modifier les listes</button>`:""}</div>`;
   if(C.tab==="today"){
-    return head+tabs+`<div class="clgrid">${T.map(t=>{ const p=clPeriod(t), r=clRun(t,p), n=clDone(t,r), m=t.items.length;
+    return head+tabs+plTodayHTML()+`<div class="clgrid">${T.map(t=>{ const p=clPeriod(t), r=clRun(t,p), n=clDone(t,r), m=t.items.length;
       return `<section class="card clcard${n>=m?" done":""}"><header><h3>${n>=m?"✅":"☑️"} ${esc(t.title)}</h3><span class="clprog"><b>${n}/${m}</b><small>${t.schedule==="daily"?"aujourd'hui":t.schedule==="weekly"?"semaine du "+dShort(p):"mois de "+new Date(p+"T12:00").toLocaleDateString(LOC,{month:"long"})}</small></span></header>
         <div class="clbar"><i style="width:${Math.round(n/m*100)}%"></i></div>
         ${t.items.map(i=>{ const v=r?.vals?.[i.id]; const bad=clTempBad(i,v?.v);
@@ -5279,9 +5280,10 @@ function checklistsHTML(){
     <p class="fldl">Points à cocher</p>${E.items.map((i,n)=>`<div class="clie"><input type="text" data-cli="${n}" maxlength="120" value="${esc(i.label)}" placeholder="Ex. Alarme désactivée"><select data-clk="${n}"><option value="check" ${i.kind!=="temp"?"selected":""}>Case à cocher</option><option value="temp" ${i.kind==="temp"?"selected":""}>Température</option></select>${i.kind==="temp"?`<input type="number" data-clmin="${n}" value="${i.min??2}" aria-label="Minimum" title="Minimum °C"><input type="number" data-clmax="${n}" value="${i.max??8}" aria-label="Maximum" title="Maximum °C">`:""}<button type="button" class="linkbtn tdel" data-clix="${n}">Retirer</button></div>`).join("")}
     ${E.items.length<30?`<button type="button" class="btn ghost" id="cl-iadd">＋ Ajouter un point</button>`:""}
     <div class="btnrow"><button type="button" class="btn" id="cl-save">Enregistrer</button><button type="button" class="btn ghost" id="cl-x">Annuler</button>${E.id?`<button type="button" class="linkbtn tdel" id="cl-arch">Archiver cette checklist</button>`:""}</div></section>`
-    :`<div class="btnrow" style="margin:0 0 10px"><button type="button" class="btn" id="cl-new">＋ Nouvelle checklist</button></div>${T.map(t=>`<section class="card"><header class="clmh"><h3>${esc(t.title)}</h3><span class="hint">${CL_SCHED[t.schedule]} · ${t.items.length} points</span><button type="button" class="linkbtn" data-cledit="${t.id}">Modifier</button></header></section>`).join("")}`);
+    :`<div class="btnrow" style="margin:0 0 10px"><button type="button" class="btn" id="cl-new">＋ Nouvelle checklist</button></div>${T.map(t=>`<section class="card"><header class="clmh"><h3>${esc(t.title)}</h3><span class="hint">${CL_SCHED[t.schedule]} · ${t.items.length} points</span><button type="button" class="linkbtn" data-cledit="${t.id}">Modifier</button></header></section>`).join("")}${plManageHTML()}`);
 }
 function bindChecklists(){
+  bindPlants();
   if(!S.orgLoaded&&!S.orgLoading){ S.orgLoading=true; loadOrg().catch(e=>{ console.error(e); S.orgOk=false; S.orgLoaded=true; }).finally(()=>{ S.orgLoading=false; softRender("checklists"); }); return; }
   const C=S.cl; if(!C) return;
   $$("[data-cltab]").forEach(b=>b.onclick=()=>{ C.tab=b.dataset.cltab; C.edit=null; render(); });
@@ -5313,6 +5315,69 @@ function bindChecklists(){
     if(ok){ C.edit=null; await loadOrg(); render(); } else e.target.disabled=false; };
 }
 
+
+/* =====================================================================
+   PLANTES : arrosage (migration 121)
+   ===================================================================== */
+async function loadPlants(){ const r=await Promise.resolve(sb.from("plants").select("*").order("sort_order").order("id")).catch(e=>({error:e}));
+  S.plOk=!r.error; S.plants=S.plOk?(r.data||[]):[]; }
+const plSummer = (d=todayISO()) => { const m=+d.slice(5,7); return m>=4&&m<=9; };
+const plEvery = p => plSummer()?p.every_summer:p.every_winter;
+const plDue = () => (S.plants||[]).filter(p=>p.active&&(!p.next_due||p.next_due<=todayISO()));
+const plLate = p => p.next_due&&p.next_due<todayISO()?Math.round((new Date(todayISO()+"T12:00")-new Date(p.next_due+"T12:00"))/864e5):0;
+const plGroup = L => { const g=new Map(); for(const p of L){ const k=(p.place||"").trim(); if(!g.has(k)) g.set(k,[]); g.get(k).push(p); } return [...g]; };
+function plTodayHTML(){
+  if(!S.plOk) return "";
+  const P=S.pl||(S.pl={all:false,edit:null}), due=plDue(), L=P.all?(S.plants||[]).filter(p=>p.active):due;
+  const row=p=>{ const late=plLate(p), isDue=!p.next_due||p.next_due<=todayISO();
+    return `<div class="plit${isDue?" due":""}"><div class="plmain"><b>${esc(p.name)}</b><span class="plamt">💧 ${esc(p.amount||"—")}</span>
+      <small>${p.care?esc(p.care):""}${isDue?"":` · prochain arrosage ${fmtDate(p.next_due+"T12:00")}`}${late?` · <span class="clbad">en retard de ${late} j</span>`:""}${p.last_watered?` · arrosée le ${dShort(p.last_watered)}${p.last_by?" par "+esc(whoS(p.last_by)):""}`:""}</small></div>
+      ${isDue?`<div class="plbtns"><button type="button" class="btn small" data-plw="${p.id}:arrose">💧 Arrosée</button><button type="button" class="btn ghost small" data-plw="${p.id}:humide" title="On revérifie dans 2 jours">Terre encore humide</button></div>`:""}</div>`; };
+  return `<section class="card plcard${due.length?"":" done"}"><header><h3>🌿 ${due.length?`Plantes à arroser aujourd'hui : <b>${due.length}</b>`:"Plantes : rien à arroser aujourd'hui"}</h3>
+    <button type="button" class="linkbtn" data-plall>${P.all?"Seulement celles du jour":"Voir toutes les plantes"}</button></header>
+    <p class="hint small">Avant d'arroser, touchez la terre : si les 2 premiers cm sont encore humides, appuyez sur « Terre encore humide » (rappel dans 2 jours). Rythme ${plSummer()?"d'été (avril → septembre)":"d'hiver (octobre → mars)"}. Videz les soucoupes après 15 min.</p>
+    ${L.length?plGroup(L).map(([pl,ps])=>`<div class="plgrp"><h4>📍 ${esc(pl)}</h4>${ps.map(row).join("")}</div>`).join(""):`<p class="hint">Toutes les plantes sont arrosées. 🌱</p>`}</section>`;
+}
+function plManageHTML(){
+  if(!S.plOk) return `<section class="card"><h3>🌿 Plantes</h3><p class="hint">Disponible après la mise à jour de la base de données (migration 121).</p></section>`;
+  const P=S.pl||(S.pl={all:false,edit:null}), E=P.edit, places=[...new Set((S.plants||[]).map(p=>p.place))];
+  if(E) return `<section class="card clform plform"><h3>${E.id?"Modifier la plante":"Nouvelle plante"}</h3>
+    <div class="row2"><label class="fld">Nom de la plante<input type="text" id="pl-n" maxlength="80" value="${esc(E.name||"")}"></label>
+    <label class="fld">Lieu<input type="text" id="pl-p" maxlength="80" list="pl-places" value="${esc(E.place||"")}" placeholder="Ex. Accueil"><datalist id="pl-places">${places.map(x=>`<option value="${esc(x)}">`).join("")}</datalist></label></div>
+    <div class="row2"><label class="fld">Quantité d'eau<input type="text" id="pl-a" maxlength="80" value="${esc(E.amount||"")}" placeholder="Ex. 300 ml ou Trempage 10 min"></label>
+    <label class="fld">Lumière<input type="text" id="pl-l" maxlength="120" value="${esc(E.light||"")}" placeholder="Ex. Lumière indirecte"></label></div>
+    <div class="row2"><label class="fld">Arroser tous les … jours — été (avril → sept.)<input type="number" id="pl-es" min="1" max="120" value="${E.every_summer||7}"></label>
+    <label class="fld">Arroser tous les … jours — hiver (oct. → mars)<input type="number" id="pl-ew" min="1" max="120" value="${E.every_winter||14}"></label></div>
+    <label class="fld">Conseil d'arrosage (facultatif)<input type="text" id="pl-c" maxlength="400" value="${esc(E.care||"")}" placeholder="Ex. Laisser sécher la terre entre deux arrosages"></label>
+    <label class="fld">Prochain arrosage<input type="date" id="pl-d" value="${esc(E.next_due||todayISO())}"></label>
+    <div class="btnrow"><button type="button" class="btn" id="pl-save">Enregistrer</button><button type="button" class="btn ghost" id="pl-x">Annuler</button>${E.id?`<button type="button" class="linkbtn tdel" id="pl-del">Retirer cette plante</button>`:""}</div></section>`;
+  const A=(S.plants||[]).filter(p=>p.active);
+  return `<section class="card"><header class="clmh"><h3>🌿 Plantes (${A.length})</h3><button type="button" class="btn small" id="pl-new">＋ Ajouter une plante</button></header>
+    ${plGroup(A).map(([pl,ps])=>`<div class="plgrp"><h4>📍 ${esc(pl)}</h4>${ps.map(p=>`<div class="plm"><span><b>${esc(p.name)}</b><small>💧 ${esc(p.amount||"—")} · été tous les ${p.every_summer} j · hiver tous les ${p.every_winter} j${p.light?" · "+esc(p.light):""}</small></span><button type="button" class="linkbtn" data-pledit="${p.id}">Modifier</button></div>`).join("")}</div>`).join("")||`<p class="hint">Aucune plante.</p>`}</section>`;
+}
+function bindPlants(){
+  const P=S.pl; if(!P) return;
+  const all=$("[data-plall]"); if(all) all.onclick=()=>{ P.all=!P.all; render(); };
+  $$("[data-plw]").forEach(b=>b.onclick=async()=>{ const [id,a]=b.dataset.plw.split(":"); b.disabled=true;
+    const {data,error}=await sb.rpc("plant_water",{p_plant:+id,p_action:a}); if(error){ b.disabled=false; return toast(frError(error)); }
+    const p=S.plants.find(x=>x.id===+id); if(p){ p.next_due=data; if(a==="arrose"){ p.last_watered=todayISO(); p.last_by=S.me.id; } }
+    toast(a==="arrose"?`💧 Merci ! Prochain arrosage le ${fmtDate(data+"T12:00")}`:`D'accord, on revérifie le ${fmtDate(data+"T12:00")}`);
+    if(a==="arrose"&&!plDue().length) joyCelebrate("🌿 Toutes les plantes sont arrosées, merci !"); render(); });
+  const nw=$("#pl-new"); if(nw) nw.onclick=()=>{ P.edit={place:"",name:"",amount:"",every_summer:7,every_winter:14,light:"",care:"",next_due:todayISO()}; render(); $("#pl-n")?.focus(); };
+  $$("[data-pledit]").forEach(b=>b.onclick=()=>{ P.edit={...S.plants.find(x=>x.id===+b.dataset.pledit)}; render(); scrollTo(0,0); });
+  const E=P.edit; if(!E||!$("#pl-save")) return;
+  $("#pl-x").onclick=()=>{ P.edit=null; render(); };
+  const del=$("#pl-del"); if(del) del.onclick=async()=>{ if(!confirmInline(del,"Retirer ?")) return;
+    if(await run(()=>sb.from("plants").delete().eq("id",E.id),"Plante retirée")){ P.edit=null; await loadPlants(); render(); } };
+  $("#pl-save").onclick=async e=>{
+    const row={name:$("#pl-n").value.trim(),place:$("#pl-p").value.trim(),amount:$("#pl-a").value.trim()||null,light:$("#pl-l").value.trim()||null,care:$("#pl-c").value.trim()||null,
+      every_summer:+$("#pl-es").value,every_winter:+$("#pl-ew").value,next_due:$("#pl-d").value||todayISO()};
+    if(!row.name) return toast("Indiquez le nom de la plante."); if(!row.place) return toast("Indiquez où se trouve la plante.");
+    if(!(row.every_summer>=1&&row.every_summer<=120&&row.every_winter>=1&&row.every_winter<=120)) return toast("Le rythme doit être entre 1 et 120 jours.");
+    e.target.disabled=true;
+    const ok=E.id?await run(()=>sb.from("plants").update(row).eq("id",E.id),"Plante enregistrée"):await run(()=>sb.from("plants").insert({...row,sort_order:(S.plants||[]).length+1}),"Plante ajoutée");
+    if(ok){ P.edit=null; await loadPlants(); render(); } else e.target.disabled=false; };
+}
 /* =====================================================================
    RÉUNIONS D'ÉQUIPE : ordre du jour et procès-verbal
    ===================================================================== */
@@ -5533,6 +5598,7 @@ function dashOrgHTML(){
   for(const t of (S.cltpl||[]).filter(x=>x.active&&x.schedule==="daily")){ const r=clRun(t,td), n=clDone(t,r), m=t.items.length;
     out.push(`<button type="button" class="dline dlink" data-cs="checklists">${n>=m?"✅":"☑️"} ${esc(t.title)} : <b>${n}/${m}</b> ›</button>`); }
   for(const a of clAlerts()) out.push(`<button type="button" class="dline dlink dalert" data-cs="checklists">⚠️ ${esc(a)} ›</button>`);
+  { const n=plDue().length; if(n&&canRooms()) out.push(`<button type="button" class="dline dlink" data-cs="checklists">🌿 <b>${n}</b> plante${n>1?"s":""} à arroser aujourd'hui ›</button>`); }
   for(const g of [null,...(S.mgroups||[]).map(x=>x.id)]){ const nx=mtNext(g); if(nx&&new Date(nx.starts_at)-Date.now()<8*864e5) out.push(`<button type="button" class="dline dlink" data-cs="meetings" data-mtgo="${g||""}">🗓️ ${g?"🔒 ":""}${esc(nx.title)} : ${esc(mtWhen(nx))} · ${mtItems(nx.id).length} point${mtItems(nx.id).length>1?"s":""} ›</button>`); }
   return out.join("");
 }
@@ -7837,7 +7903,7 @@ function navGroups(){
      {cs:"infos",ic:SI.idcard,t:"Infos et documents"},
      {cs:"directory",ic:SI.contacts,t:"Annuaire"},
      {cs:"rooms",ic:SI.door,t:"Locaux"},
-     {cs:"checklists",ic:SI.checks,t:"Checklists",n:clAlerts().length},
+     {cs:"checklists",ic:SI.checks,t:"Checklists",n:clAlerts().length+(canRooms()?plDue().length:0)},
      ...(canOffice()?[{cs:"hours",ic:SI.clock,t:"Horaires"},{cs:"cash",ic:SI.euro,t:"Caisse"}]:[])]},
    {h:"Le centre",ic:SI.house,it:[
      ...(canPub()?[{cs:"news",ic:SI.news||IC.news,t:"Actualités"}]:[]),
