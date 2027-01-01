@@ -2692,3 +2692,13 @@ body.sidenav{
 .plform input[type=number]{font:inherit;color:var(--ink);width:100%;background:var(--surface);border:1.5px solid var(--line);border-radius:12px;padding:10px 12px}
 .plform input[type=number]:focus{border-color:var(--accent);outline:none}
 :root body.sidenav .plform input[type=number]{border-radius:14px}
+
+.cdcard{margin-top:14px}
+.cdlist{display:flex;flex-direction:column;gap:4px;margin:8px 0}
+.cdrow{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;padding:6px 0;border-bottom:1px solid var(--line)}
+.cdrow b{min-width:260px;display:inline-block}.cdrow b::first-letter{text-transform:uppercase}
+.cdrow.extra span{color:#b0451f;font-weight:700}
+.cdrow .linkbtn{margin-left:auto}
+.cdadd{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap}
+.cdadd .fld.grow{flex:1 1 200px}
+@media (max-width:560px){.cdrow b{min-width:0;width:100%}}

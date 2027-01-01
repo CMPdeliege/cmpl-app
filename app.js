@@ -211,10 +211,18 @@ const provName = id => P.byId(id)?.display_name || "";
 const reqWho = r => provName(r.provider_id) || (r.queue==="administration"?"Administration":"Secrétariat");
 
 /* ---------- horaires ---------- */
-function isOpen(d){ const h=S.hours[d.getDay()]; if(!h) return false; const x=d.getHours()*60+d.getMinutes(); return x>=h[0] && x<h[1]; }
+/* jours fériés belges (calculés pour toutes les années) + jours de fermeture du centre (migration 122) */
+function easterDate(y){ const a=y%19,b=Math.floor(y/100),c=y%100,d=Math.floor(b/4),e=b%4,f=Math.floor((b+8)/25),g=Math.floor((b-f+1)/3),h=(19*a+b-d-g+15)%30,i=Math.floor(c/4),k=c%4,l=(32+2*e+2*i-h-k)%7,m=Math.floor((a+11*h+22*l)/451),n=h+l-7*m+114;
+  return new Date(y,Math.floor(n/31)-1,n%31+1,12); }
+const isoLocal = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+function beHoliday(iso){ const y=+iso.slice(0,4), md=iso.slice(5), E=easterDate(y), off=n=>{ const x=new Date(E); x.setDate(x.getDate()+n); return isoLocal(x); };
+  return {"01-01":"Nouvel An","05-01":"Fête du Travail","07-21":"Fête nationale","08-15":"Assomption","11-01":"Toussaint","11-11":"Armistice","12-25":"Noël"}[md]
+    ||(iso===off(1)?"Lundi de Pâques":iso===off(39)?"Ascension":iso===off(50)?"Lundi de Pentecôte":null); }
+const dayClosed = iso => beHoliday(iso)||(S.closedDays||[]).find(c=>c.day===iso)?.label||null;
+function isOpen(d){ if(dayClosed(isoLocal(d))) return false; const h=S.hours[d.getDay()]; if(!h) return false; const x=d.getHours()*60+d.getMinutes(); return x>=h[0] && x<h[1]; }
 function nextOpen(d){ if(isOpen(d)) return d;
-  for(let i=0;i<15;i++){ const day=new Date(d.getFullYear(),d.getMonth(),d.getDate()+i), h=S.hours[day.getDay()];
-    if(!h) continue; const t=new Date(day); t.setHours(0,h[0],0,0); if(t>d) return t; } return d; }
+  for(let i=0;i<40;i++){ const day=new Date(d.getFullYear(),d.getMonth(),d.getDate()+i), h=S.hours[day.getDay()];
+    if(!h||dayClosed(isoLocal(day))) continue; const t=new Date(day); t.setHours(0,h[0],0,0); if(t>d) return t; } return d; }
 
 /* ---------- formulaires guidés ---------- */
 const TYPES={
@@ -1017,6 +1025,8 @@ async function loadPublic(){
     sb.from("opening_hours").select("dow,opens,closes"),
     sb.from("announcements").select("*").order("published_at",{ascending:false}).limit(30)
   ]);
+  { const cd=await Promise.resolve(sb.from("closed_days").select("day,label").gte("day",isoLocal(new Date(Date.now()-864e5*7))).order("day")).catch(e=>({error:e}));
+    S.closedOk=!cd.error; S.closedDays=cd.error?[]:(cd.data||[]); }
   S.providers = pr.data || [];
   S.hours = {};
   for (const h of (oh.data||[])) { const m=t=>{const [a,b]=t.split(":");return +a*60+ +b}; S.hours[h.dow%7]=[m(h.opens),m(h.closes)]; }
@@ -2994,7 +3004,7 @@ function patientReq(a){
    ===================================================================== */
 // Agenda Rosa des professionnels : chacun s'y connecte avec son propre compte Rosa
 const ROSA_PRO_URL="https://hp-calendar.rosa.be/";
-const APP_VERSION="20261231a";
+const APP_VERSION="20270101a";
 const versionHTML = () => `<p class="hint appver" translate="no">Version ${APP_VERSION}</p>`;
 const ROLE_LABEL={secretariat:"Secrétariat",provider:"Prestataire",admin:"Administrateur",gestion:"Administration",patient:"Patient"};
 const isDesk = () => S.me.role==="secretariat"||S.me.role==="admin";
@@ -6464,6 +6474,7 @@ function coordHTML(){
    <section class="card">${hd("Société et banque")}${row("Société","societe")}${row("BCE","bce",true)}${row("IBAN","iban",true)}${row("BIC","bic",true)}
     <p class="hint">Le centre n'est pas assujetti à la TVA.</p>
     <div class="btnrow"><button type="button" class="btn" data-copy="${esc(`${C.societe} (${C.nom})\nBCE ${C.bce}\nIBAN ${C.iban}${C.bic?"\nBIC "+C.bic:""}\n${C.adresse}, ${C.cp_ville}`)}">Copier pour un fournisseur ou un patient</button></div></section></div>
+   ${closedCardHTML(ed)}
    ${ed?`<p class="hint">Touchez le crayon ${SI.pencil} à côté d'une information pour la modifier. Les reçus et factures déjà créés gardent les anciennes coordonnées.</p>`:`<p class="hint">Une information a changé ? Demandez à l'administrateur de la mettre à jour.</p>`}`;
 }
 /* --- reçu --- */
@@ -6580,6 +6591,26 @@ async function createDoc(kind,doc,extra){
   if(extra) await extra(d);
   S.offDocs=[d,...(S.offDocs||[])]; return d;
 }
+function closedCardHTML(ed){
+  const td=todayISO(), end=isoLocal(new Date(Date.now()+864e5*366)), L=[];
+  for(let d=new Date(td+"T12:00");isoLocal(d)<=end;d.setDate(d.getDate()+1)){ const iso=isoLocal(d), h=beHoliday(iso); if(h) L.push({day:iso,label:h,legal:true}); }
+  for(const c of (S.closedDays||[])) if(c.day>=td) L.push({day:c.day,label:c.label,legal:false});
+  L.sort((a,b)=>a.day<b.day?-1:1);
+  const dl=iso=>new Date(iso+"T12:00").toLocaleDateString(LOC,{weekday:"long",day:"numeric",month:"long",year:"numeric"});
+  return `<section class="card cdcard"><h3>📅 Jours de fermeture (12 prochains mois)</h3>
+    <p class="hint small">Jours fériés belges ajoutés automatiquement chaque année. Ces jours-là, l'app considère le centre fermé : pas de récapitulatif à info@cmpl.be, pas de rappels, et les délais reprennent à la réouverture.</p>
+    <div class="cdlist">${L.map(c=>`<div class="cdrow${c.legal?"":" extra"}"><b>${esc(dl(c.day))}</b><span>${esc(c.label)}${c.legal?' <small class="hint">· jour férié</small>':""}</span>${!c.legal&&ed?`<button type="button" class="linkbtn tdel" data-cddel="${c.day}">Retirer</button>`:""}</div>`).join("")}</div>
+    ${ed?(S.closedOk?`<div class="cdadd"><label class="fld">Fermeture en plus (pont, fermeture exceptionnelle)<input type="date" id="cd-day" min="${td}"></label><label class="fld grow">Motif<input type="text" id="cd-lbl" maxlength="80" placeholder="Ex. Pont de l'Ascension"></label><button type="button" class="btn" id="cd-add">Ajouter</button></div>`
+      :`<p class="hint">Pour ajouter des jours de fermeture en plus : migration 122.</p>`):""}</section>`;
+}
+document.addEventListener("click",async e=>{
+  const a=e.target.closest("#cd-add"), d=e.target.closest("[data-cddel]"); if(!a&&!d) return;
+  if(a){ const day=$("#cd-day")?.value, label=($("#cd-lbl")?.value||"").trim()||"Centre fermé";
+    if(!day) return toast("Choisissez la date."); if(beHoliday(day)) return toast(`C'est déjà un jour férié (${beHoliday(day)}).`);
+    a.disabled=true; if(await run(()=>sb.from("closed_days").upsert({day,label,created_by:S.me.id}),"Jour de fermeture ajouté")){ S.closedDays=[...(S.closedDays||[]).filter(c=>c.day!==day),{day,label}]; render(); } else a.disabled=false; }
+  else { if(!confirmInline(d,"Retirer ?")) return; const day=d.dataset.cddel;
+    if(await run(()=>sb.from("closed_days").delete().eq("day",day),"Retiré")){ S.closedDays=(S.closedDays||[]).filter(c=>c.day!==day); render(); } }
+});
 function bindInfos(){
   if(!S.infoLoaded){ loadInfos().then(()=>{ if(S.cscreen==="infos") render(); }); }
   const I=S.inf;
