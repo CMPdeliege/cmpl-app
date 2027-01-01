@@ -2702,3 +2702,12 @@ body.sidenav{
 .cdadd{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap}
 .cdadd .fld.grow{flex:1 1 200px}
 @media (max-width:560px){.cdrow b{min-width:0;width:100%}}
+
+.dline.dcash{background:#fff6dc;border-left:4px solid #e0a800}
+.caok{color:#2f7d3b}
+.mclist{max-height:60vh;overflow:auto;margin:8px 0}
+.mcrow{display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--line);border-radius:12px;margin-bottom:6px;background:#fffaf0}
+.mcrow span{flex:1;display:flex;flex-direction:column;min-width:0}.mcrow small{color:var(--muted)}
+.mcrow.ok{background:rgba(127,183,126,.1);border-color:#9bd38b}
+.mcrow.off{opacity:.55;text-decoration:line-through}
+.mct{font-style:normal}

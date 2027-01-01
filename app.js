@@ -1098,6 +1098,7 @@ async function loadStaff(){
   await loadGuardians(Object.keys(S.children||{}));
   await loadLab(); labPrev=S.lab.answers.map(x=>({...x})); labWatch();
   { const rc=new URLSearchParams(location.search).get("raccourci"); if(rc){ history.replaceState(null,"",location.pathname); setTimeout(()=>runShortcut(rc),300); } }
+  if(new URLSearchParams(location.search).get("especes")&&S.me?.provider_id){ history.replaceState(null,"",location.pathname); setTimeout(async()=>{ await loadMyCash(); openMyCash(); },600); }
   { const q=new URLSearchParams(location.search).get("prelevements"); if((q==="oui"||q==="non")&&labPending()){ history.replaceState(null,"",location.pathname); labAnswer(q); } else setTimeout(labPopCheck,500); }
   await loadHelp(); setTimeout(helpPopCheck,600);
   const more=[...new Set([...(S.pendingKids||[]).map(c=>c.created_by),...(S.tasks||[]).map(t=>t.patient_id)].filter(Boolean))].filter(id=>!S.profiles[id]);
@@ -3004,7 +3005,7 @@ function patientReq(a){
    ===================================================================== */
 // Agenda Rosa des professionnels : chacun s'y connecte avec son propre compte Rosa
 const ROSA_PRO_URL="https://hp-calendar.rosa.be/";
-const APP_VERSION="20270101a";
+const APP_VERSION="20270101b";
 const versionHTML = () => `<p class="hint appver" translate="no">Version ${APP_VERSION}</p>`;
 const ROLE_LABEL={secretariat:"Secrétariat",provider:"Prestataire",admin:"Administrateur",gestion:"Administration",patient:"Patient"};
 const isDesk = () => S.me.role==="secretariat"||S.me.role==="admin";
@@ -4862,6 +4863,7 @@ async function loadOrg(){
   if(!fl.error) S.flair=Object.fromEntries((fl.data||[]).map(f=>[f.user_id,f])); if(!ku.error) S.kudos=ku.data||[];
   await loadPolls().catch(()=>{ S.pollOk=false; });
   await loadPlants();
+  await loadMyCash();
   S.orgLoaded=true;
 }
 const orgMissing = () => S.orgLoaded&&S.orgOk===false?`<div class="err">Cette rubrique sera disponible après la mise à jour de la base de données (migration 069).</div>`:"";
@@ -5326,6 +5328,27 @@ function bindChecklists(){
 }
 
 
+
+/* ----- mes paiements en espèces (prestataire) — migration 123 ----- */
+async function loadMyCash(){ if(!S.me?.provider_id){ S.myCash=[]; return; }
+  const r=await Promise.resolve(sb.rpc("my_cash",{p_days:14})).catch(e=>({error:e})); S.myCashOk=!r.error; S.myCash=r.error?[]:(r.data||[]); }
+const myCashTodo = () => (S.myCash||[]).filter(c=>!c.cancelled_at&&!c.attested_at);
+function openMyCash(){
+  document.querySelector(".modal.mycash")?.remove();
+  const v=document.createElement("div"); v.className="modal mycash"; v.setAttribute("role","dialog"); v.setAttribute("aria-modal","true");
+  const draw=()=>{ const L=S.myCash||[], days=[...new Set(L.map(c=>c.paid_on))];
+    v.innerHTML=`<div class="mbox"><h2>💶 Mes paiements en espèces</h2><p class="hint">Encodés par l'accueil ces 14 derniers jours, sans nom de patient. Cochez quand c'est noté dans l'attestation de soins.</p>
+      <div class="mclist">${days.length?days.map(d=>`<p class="cashday"><span class="cap">${new Date(d+"T12:00").toLocaleDateString(LOC,{weekday:"long",day:"numeric",month:"long"})}</span></p>`+L.filter(c=>c.paid_on===d).map(c=>`<div class="mcrow${c.cancelled_at?" off":""}${c.attested_at?" ok":""}">
+        <b class="camt">${eur(c.amount)}</b><span><em class="mct"><b>${cashKind(c.kind)}</b>${c.note?` · ${esc(c.note)}`:""}</em><small>encodé à ${new Date(c.created_at).toLocaleTimeString(LOC,{hour:"2-digit",minute:"2-digit"})}${c.cancelled_at?` · <b>annulé</b>${c.cancel_reason?" : "+esc(c.cancel_reason):""}`:""}</small></span>
+        ${c.cancelled_at?"":`<button type="button" class="btn small ${c.attested_at?"ghost":""}" data-mcok="${c.id}" aria-pressed="${!!c.attested_at}">${c.attested_at?"✓ Noté":"Noter ✓"}</button>`}</div>`).join("")).join(""):`<div class="empty">Aucun paiement en espèces ces 14 derniers jours.</div>`}</div>
+      <div class="btnrow"><button type="button" class="btn ghost" data-mcx>Fermer</button></div></div>`;
+    v.querySelector("[data-mcx]").onclick=()=>{ v.remove(); render(); };
+    v.querySelectorAll("[data-mcok]").forEach(b=>b.onclick=async()=>{ const c=S.myCash.find(x=>x.id===+b.dataset.mcok), on=!c.attested_at; b.disabled=true;
+      const {error}=await sb.rpc("cash_attest",{p_id:c.id,p_done:on}); if(error){ b.disabled=false; return toast(frError(error)); }
+      c.attested_at=on?new Date().toISOString():null; draw(); if(on&&!myCashTodo().length) toast("💶 Tout est noté, merci !"); }); };
+  draw(); v.onclick=e=>{ if(e.target===v){ v.remove(); render(); } }; document.body.appendChild(v);
+}
+document.addEventListener("click",async e=>{ if(!e.target.closest("[data-mycash]")) return; await loadMyCash(); openMyCash(); });
 /* =====================================================================
    PLANTES : arrosage (migration 121)
    ===================================================================== */
@@ -5608,6 +5631,7 @@ function dashOrgHTML(){
   for(const t of (S.cltpl||[]).filter(x=>x.active&&x.schedule==="daily")){ const r=clRun(t,td), n=clDone(t,r), m=t.items.length;
     out.push(`<button type="button" class="dline dlink" data-cs="checklists">${n>=m?"✅":"☑️"} ${esc(t.title)} : <b>${n}/${m}</b> ›</button>`); }
   for(const a of clAlerts()) out.push(`<button type="button" class="dline dlink dalert" data-cs="checklists">⚠️ ${esc(a)} ›</button>`);
+  { const L=myCashTodo(); if(L.length) out.push(`<button type="button" class="dline dlink dcash" data-mycash>💶 <b>${L.length}</b> paiement${L.length>1?"s":""} en espèces à noter dans l'attestation ›</button>`); }
   { const n=plDue().length; if(n&&canRooms()) out.push(`<button type="button" class="dline dlink" data-cs="checklists">🌿 <b>${n}</b> plante${n>1?"s":""} à arroser aujourd'hui ›</button>`); }
   for(const g of [null,...(S.mgroups||[]).map(x=>x.id)]){ const nx=mtNext(g); if(nx&&new Date(nx.starts_at)-Date.now()<8*864e5) out.push(`<button type="button" class="dline dlink" data-cs="meetings" data-mtgo="${g||""}">🗓️ ${g?"🔒 ":""}${esc(nx.title)} : ${esc(mtWhen(nx))} · ${mtItems(nx.id).length} point${mtItems(nx.id).length>1?"s":""} ›</button>`); }
   return out.join("");
@@ -7505,6 +7529,7 @@ function settingsHTML(){
     <label class="chk2"><input type="checkbox" id="s-teamafter" ${s.team_after_hours!==false?"checked":""}> <span><b>Équipe</b> : recevoir aussi les messages et les tâches de mes collègues en dehors des heures d'ouverture</span></label>
     <p class="hint">Coché par défaut. Décoché : ils arrivent à la réouverture.</p>
     <label class="chk2"><input type="checkbox" id="s-taskmail" ${s.task_email!==false?"checked":""}> <span><b>Tâches</b> : recevoir aussi un e-mail quand un collègue me confie une tâche</span></label>
+    ${S.me.provider_id&&("cash_notify" in s)?`<label class="chk2"><input type="checkbox" id="s-cashn" ${s.cash_notify!==false?"checked":""}> <span><b>💶 Paiements en espèces</b> : être prévenu quand l'accueil encode un paiement en espèces pour moi</span></label>`:""}
     <p class="hint">Coché par défaut. L'e-mail dit seulement qui vous a confié la tâche et pour quand, jamais son contenu. Rien pendant vos congés et absences.</p>
     <label class="chk2"><input type="checkbox" id="s-mail" ${s.by_email?"checked":""}> Aussi par e-mail</label>
     ${pushBlockHTML(true)}</section>
@@ -7571,8 +7596,10 @@ function bindSettings(){
     if(row.away&&row.away_until&&row.away_until<todayISO()) return toast("La date de retour de votre absence imprévue est déjà passée.");
     row.team_after_hours=$("#s-teamafter")?.checked!==false;
     row.task_email=$("#s-taskmail")?.checked!==false;
+    if($("#s-cashn")) row.cash_notify=$("#s-cashn").checked;
     if($("#s-lvmsg")) row.leave_message=$("#s-lvmsg").value.trim()||null;
     let res=await sb.from("staff_settings").upsert(row);
+    if(res.error&&/cash_notify/.test(JSON.stringify(res.error))){ delete row.cash_notify; res=await sb.from("staff_settings").upsert(row); }   // avant la migration 123
     if(res.error&&/leave_message/.test(JSON.stringify(res.error))){ delete row.leave_message; res=await sb.from("staff_settings").upsert(row); }   // avant la migration 120
     if(res.error&&/task_email/.test(JSON.stringify(res.error))){ delete row.task_email; res=await sb.from("staff_settings").upsert(row); }   // avant la migration 080
     if(res.error&&/team_after_hours/.test(JSON.stringify(res.error))){ delete row.team_after_hours; res=await sb.from("staff_settings").upsert(row); }   // avant la migration 063
@@ -8761,7 +8788,9 @@ function cashHTML(){
     <div class="cachips" role="group" aria-label="Montant rapide">${[3,4,6,11].map(v=>`<button type="button" class="mini ghostmini" data-camt="${v}">${v} €</button>`).join("")}</div>
     <div class="row2"><label class="fld">Prestataire<select id="ca-prov"><option value="">— (aucun)</option>${P.list().map(p=>`<option value="${p.id}" ${D.prov===p.id?"selected":""}>${esc(p.display_name)}</option>`).join("")}</select></label>
      <label class="fld">Prestation<select id="ca-kind">${Object.entries(CASH_KINDS).map(([k,l])=>`<option value="${k}" ${D.kind===k?"selected":""}>${l}</option>`).join("")}</select></label></div>
-    <label class="fld">Remarque (facultatif, jamais de nom de patient)<input id="ca-note" maxlength="80" value="${esc(D.note)}" placeholder="Ex. 2 certificats"></label>
+    <div class="row2"><label class="fld">Heure du rendez-vous (facultatif)<input id="ca-rdv" type="time" value="${esc(D.rdv||"")}"></label>
+    <label class="fld">Remarque (facultatif, jamais de nom de patient)<input id="ca-note" maxlength="60" value="${esc(D.note)}" placeholder="Ex. 2 certificats"></label></div>
+    ${D.prov?`<p class="hint small">💶 ${esc(provName(D.prov))} sera prévenu(e) par une notification (montant, prestation, heure du rendez-vous).</p>`:""}
     <div class="btnrow"><button class="btn" id="ca-add">Encoder le paiement</button></div>
    </section>
    <section>
@@ -8769,7 +8798,7 @@ function cashHTML(){
     <div class="cashsum"><div><small>Total du mois</small><b>${eur(total)}</b><small>${ok.length} paiement${ok.length>1?"s":""}</small></div>${ym===todayISO().slice(0,7)?`<div><small>Aujourd'hui</small><b>${eur(today)}</b></div>`:""}
      <div class="cashprov">${Object.entries(byProv).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<span>${esc(provName(k)||"Sans prestataire")} <b>${eur(v)}</b></span>`).join("")}</div></div>
     <div class="list cashlist">${days.length?days.map(d=>{ const its=(S.cash||[]).filter(c=>c.paid_on===d), st=its.filter(c=>!c.cancelled_at).reduce((t,c)=>t+Number(c.amount),0);
-      return `<p class="cashday"><span class="cap">${new Date(d+"T12:00").toLocaleDateString("fr-BE",{weekday:"long",day:"numeric",month:"long"})}</span><b>${eur(st)}</b></p>`+its.map(c=>`<div class="cashrow ${c.cancelled_at?"off":""}"><b class="camt">${eur(c.amount)}</b><span><b>${cashKind(c.kind)}</b>${c.provider_id?` · ${esc(provName(c.provider_id))}`:""}${c.note?`<small>${esc(c.note)}</small>`:""}<small>Encodé par ${esc(teamName(c.created_by))} à ${new Date(c.created_at).toLocaleTimeString("fr-BE",{hour:"2-digit",minute:"2-digit"})}${c.cancelled_at?` · <b>annulé</b> par ${esc(teamName(c.cancelled_by))} : ${esc(c.cancel_reason||"")}`:""}</small></span>${canCancel(c)?`<button type="button" class="linkbtn" data-cacx="${c.id}">Annuler</button>`:""}</div>`).join(""); }).join("")
+      return `<p class="cashday"><span class="cap">${new Date(d+"T12:00").toLocaleDateString("fr-BE",{weekday:"long",day:"numeric",month:"long"})}</span><b>${eur(st)}</b></p>`+its.map(c=>`<div class="cashrow ${c.cancelled_at?"off":""}"><b class="camt">${eur(c.amount)}</b><span><b>${cashKind(c.kind)}</b>${c.provider_id?` · ${esc(provName(c.provider_id))}`:""}${c.note?`<small>${esc(c.note)}</small>`:""}<small>Encodé par ${esc(teamName(c.created_by))} à ${new Date(c.created_at).toLocaleTimeString("fr-BE",{hour:"2-digit",minute:"2-digit"})}${c.cancelled_at?` · <b>annulé</b> par ${esc(teamName(c.cancelled_by))} : ${esc(c.cancel_reason||"")}`:""}${c.attested_at&&!c.cancelled_at?` · <b class="caok">✓ noté par le prestataire</b>`:""}</small></span>${canCancel(c)?`<button type="button" class="linkbtn" data-cacx="${c.id}">Annuler</button>`:""}</div>`).join(""); }).join("")
       :`<div class="empty">Aucun paiement en espèces ce mois-ci.</div>`}</div>
     <div class="btnrow"><button type="button" class="btn ghost" id="ca-csv" ${(S.cash||[]).length?"":"disabled"}>Télécharger pour Excel</button>${canManageOffice()?`<button type="button" class="btn ghost" id="ca-send">Envoyer le résumé de ce mois maintenant</button>`:""}${isAdmin()?`<button type="button" class="linkbtn" id="ca-to">Changer l'adresse du résumé</button>`:""}</div>
     <p class="hint">${sent?`Résumé de ce mois envoyé le ${fmtDate(sent.sent_at)} à ${esc(sent.sent_to||"")}.`:"Résumé de ce mois : pas encore envoyé."} Gardé 10 ans (documents comptables).</p>
@@ -8777,15 +8806,16 @@ function cashHTML(){
 }
 function bindCash(){
   const ym=S.cashMonth, D=S.cashDraft; if(S.cashLoaded!==ym){ loadCash(ym); return; }
-  const f={amount:"#ca-amt",day:"#ca-day",prov:"#ca-prov",kind:"#ca-kind",note:"#ca-note"};
+  const f={amount:"#ca-amt",day:"#ca-day",prov:"#ca-prov",kind:"#ca-kind",note:"#ca-note",rdv:"#ca-rdv"};
+  { const pv=$("#ca-prov"); if(pv) pv.addEventListener("change",()=>render()); }
   Object.entries(f).forEach(([k,s])=>{ const el=$(s); if(el) el.oninput=el.onchange=()=>{ D[k]=el.value; }; });
   $$("[data-camt]").forEach(b=>b.onclick=()=>{ D.amount=b.dataset.camt; $("#ca-amt").value=D.amount; });
   $$("[data-cm]").forEach(b=>b.onclick=()=>{ const [y,m]=ym.split("-").map(Number); S.cashMonth=isoD(new Date(y,m-1+(+b.dataset.cm),15)).slice(0,7); render(); });
   $("#ca-add").onclick=async()=>{ const amt=parseFloat(String(D.amount).replace(",",".").replace(/[^\d.]/g,""));
     if(!(amt>0)) return toast("Indiquez le montant.");
     const btn=$("#ca-add"); btn.disabled=true;
-    if(await run(()=>sb.rpc("add_cash",{p_day:D.day||null,p_amount:amt,p_provider:D.prov||null,p_kind:D.kind,p_note:D.note}),`${eur(amt)} encodé`)){
-      S.cashDraft={...D,amount:"",note:""}; S.cashMonth=(D.day||todayISO()).slice(0,7); S.cashLoaded=null; render(); } else btn.disabled=false; };
+    if(await run(()=>sb.rpc("add_cash",{p_day:D.day||null,p_amount:amt,p_provider:D.prov||null,p_kind:D.kind,p_note:[D.rdv?"rdv "+D.rdv.replace(":","h"):"",(D.note||"").trim()].filter(Boolean).join(" · ")}),`${eur(amt)} encodé`)){
+      S.cashDraft={...D,amount:"",note:"",rdv:""}; S.cashMonth=(D.day||todayISO()).slice(0,7); S.cashLoaded=null; render(); } else btn.disabled=false; };
   $$("[data-cacx]").forEach(b=>b.onclick=()=>{
     const v=document.createElement("div"); v.className="modal"; v.setAttribute("role","dialog"); v.setAttribute("aria-modal","true");
     v.innerHTML=`<div class="mbox"><h2>Annuler ce paiement</h2><p class="hint">Il restera visible, barré, avec le motif. Il ne sera plus compté.</p><label class="fld">Motif<input id="cx-r" maxlength="120" placeholder="Ex. erreur de montant, encodé deux fois"></label>
